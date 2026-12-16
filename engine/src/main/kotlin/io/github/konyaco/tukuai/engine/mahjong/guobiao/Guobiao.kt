@@ -150,7 +150,7 @@ object Guobiao : GameDefinition<GbRules, GbState, GbAction, GbView> {
         return GbWin(
             concealed = concealed, melds = state.melds[seat], tile = tile, selfDrawn = selfDrawn,
             seatWind = state.seatWind(seat), prevalentWind = state.prevalentWind,
-            lastTile = state.wall.isEmpty && !robKong, kongReplacement = selfDrawn && state.replacement, robKong = robKong,
+            lastTile = state.wall.isEmpty && !robKong && !(selfDrawn && state.replacement), kongReplacement = selfDrawn && state.replacement, robKong = robKong,
             lastOfKind = shown == 3, flowers = state.flowers[seat].size,
         )
     }

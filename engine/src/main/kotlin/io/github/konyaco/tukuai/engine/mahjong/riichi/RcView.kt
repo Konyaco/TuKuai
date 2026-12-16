@@ -86,7 +86,13 @@ data class RcView(
         get() {
             val last = log.lastOrNull { it.kind != RcEventKind.DRAW && it.kind != RcEventKind.DORA } ?: return null
             if (last.kind != RcEventKind.PUNG && last.kind != RcEventKind.KONG && last.kind != RcEventKind.CHOW) return null
-            return last.seat to melds[last.seat].size - 1
+            val seatMelds = melds[last.seat]
+            val index = if (last.meld == MeldKind.ADDED_KONG) {
+                seatMelds.indexOfLast { it.kind == MeldKind.ADDED_KONG && it.tile.id == last.tile?.id }
+            } else {
+                seatMelds.size - 1
+            }
+            return if (index >= 0) last.seat to index else null
         }
 
     override val wallFaceUp: Map<Int, Tile>

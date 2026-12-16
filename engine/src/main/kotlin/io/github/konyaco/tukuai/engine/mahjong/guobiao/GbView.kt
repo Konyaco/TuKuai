@@ -2,6 +2,7 @@ package io.github.konyaco.tukuai.engine.mahjong.guobiao
 
 import io.github.konyaco.tukuai.engine.core.Seat
 import io.github.konyaco.tukuai.engine.mahjong.Meld
+import io.github.konyaco.tukuai.engine.mahjong.MeldKind
 import io.github.konyaco.tukuai.engine.mahjong.MjTableView
 import io.github.konyaco.tukuai.engine.mahjong.Tile
 
@@ -64,7 +65,13 @@ data class GbView(
         get() {
             val last = log.lastOrNull { it.kind != GbEventKind.DRAW && it.kind != GbEventKind.FLOWER } ?: return null
             if (last.kind != GbEventKind.PUNG && last.kind != GbEventKind.KONG && last.kind != GbEventKind.CHOW) return null
-            return last.seat to melds[last.seat].size - 1
+            val seatMelds = melds[last.seat]
+            val index = if (last.meld == MeldKind.ADDED_KONG) {
+                seatMelds.indexOfLast { it.kind == MeldKind.ADDED_KONG && it.tile.id == last.tile?.id }
+            } else {
+                seatMelds.size - 1
+            }
+            return if (index >= 0) last.seat to index else null
         }
 
     /** On this seat's turn: the kongs it may make. */

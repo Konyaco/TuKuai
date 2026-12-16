@@ -277,6 +277,14 @@ class SichuanTest {
     }
 
     @Test
+    fun `waits exclude a fifth copy of a tile already held four times with melds`() {
+        val kong = listOf(Meld(MeldKind.EXPOSED_KONG, tile("5m"), 1))
+        val waits = ScScoring.waits(t("46m 11p 234p 789p"), kong, TileSuit.BAMBOO)
+        assertTrue(waits.isEmpty(), "cannot wait on a fifth 5m: $waits")
+        assertEquals(-1, ScScoring.bestReady(ScRules.BLOOD, t("46m 11p 234p 789p"), kong, TileSuit.BAMBOO))
+    }
+
+    @Test
     fun `a self-drawn win takes the hand and one more from everyone still in`() {
         val s = state(listOf("123m 456m 789m 11p 23p 4p", "1m", "1m", "1m"), drawn = "4p")
         assertTrue(game.view(s, 0).canWin)

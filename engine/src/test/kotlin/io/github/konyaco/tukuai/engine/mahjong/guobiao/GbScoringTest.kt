@@ -184,4 +184,25 @@ class GbScoringTest {
             assertTrue(s != null && (hand.fan in s.fans || s.fans.any { hand.fan in it.excludes }), "${hand.fan} in $tiles: ${s?.fans}")
         }
     }
+
+    @Test
+    fun `all terminals does not exclude triple pung, and kong replacement does not stack with last tile draw`() {
+        val melds = listOf(Meld(MeldKind.PUNG, tile("1m"), 1), Meld(MeldKind.PUNG, tile("1p"), 2), Meld(MeldKind.PUNG, tile("1s"), 3))
+        val s = score("999m 99s", "9m", melds)!!
+        assertTrue(GbFan.ALL_TERMINALS in s.fans)
+        assertTrue(GbFan.TRIPLE_PUNG in s.fans)
+        assertEquals(80, s.base)
+
+        val base = Guobiao.start(GbRules.PRESETS.first().rules, 1).copy(
+            wall = io.github.konyaco.tukuai.engine.mahjong.Wall(emptyList()),
+            hands = listOf(t("123m 456m 789p 234s 55s"), t("1m"), t("1m"), t("1m")),
+            melds = List(4) { emptyList() },
+            turn = 0,
+            drawn = tile("5s"),
+            replacement = true,
+        )
+        val win = Guobiao.winFor(base, 0, tile("5s"), selfDrawn = true)
+        assertTrue(win.kongReplacement)
+        assertFalse(win.lastTile)
+    }
 }

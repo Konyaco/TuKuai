@@ -33,8 +33,9 @@ object ScScoring {
     /** The tiles a hand one short of complete waits on; none while it holds its void suit. */
     fun waits(concealed: List<Tile>, melds: List<Meld>, void: TileSuit?): List<Tile> {
         if (concealed.any { it.suit == void }) return emptyList()
+        val held = Tiles.counts(concealed + melds.flatMap { it.tiles })
         return MjHands.waits(Tiles.counts(concealed), 4 - melds.size, sevenPairs = true, fourAsTwoPairs = true) {
-            it.suit in SichuanMahjong.SUITS && it.suit != void
+            it.suit in SichuanMahjong.SUITS && it.suit != void && held[it.id] < 4
         }
     }
 

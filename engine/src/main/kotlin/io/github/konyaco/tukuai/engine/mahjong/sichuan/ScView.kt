@@ -3,6 +3,7 @@ package io.github.konyaco.tukuai.engine.mahjong.sichuan
 import io.github.konyaco.tukuai.engine.core.Seat
 import io.github.konyaco.tukuai.engine.mahjong.ClaimKind
 import io.github.konyaco.tukuai.engine.mahjong.Meld
+import io.github.konyaco.tukuai.engine.mahjong.MeldKind
 import io.github.konyaco.tukuai.engine.mahjong.MjTableView
 import io.github.konyaco.tukuai.engine.mahjong.Tile
 import io.github.konyaco.tukuai.engine.mahjong.TileSuit
@@ -62,7 +63,13 @@ data class ScView(
         get() {
             val last = log.lastOrNull { it.kind != ScEventKind.DRAW } ?: return null
             if (last.kind != ScEventKind.PUNG && last.kind != ScEventKind.KONG) return null
-            return last.seat to melds[last.seat].size - 1
+            val seatMelds = melds[last.seat]
+            val index = if (last.meld == MeldKind.ADDED_KONG) {
+                seatMelds.indexOfLast { it.kind == MeldKind.ADDED_KONG && it.tile.id == last.tile?.id }
+            } else {
+                seatMelds.size - 1
+            }
+            return if (index >= 0) last.seat to index else null
         }
 
     val isMyTurn: Boolean get() = seat != null && toAct == seat
