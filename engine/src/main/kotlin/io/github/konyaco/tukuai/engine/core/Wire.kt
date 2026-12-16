@@ -59,18 +59,20 @@ class WireReader(data: ByteArray) {
 
     fun string(): String = input.readUTF()
 
-    fun bytes(): ByteArray = ByteArray(checkedSize()).also(input::readFully)
+    fun bytes(): ByteArray = ByteArray(checkedSize(1)).also(input::readFully)
 
-    fun ints(): List<Int> = List(checkedSize()) { input.readInt() }
+    fun ints(): List<Int> = List(checkedSize(4)) { input.readInt() }
 
-    fun <T> list(read: WireReader.() -> T): List<T> = List(checkedSize()) { read() }
+    fun <T> list(read: WireReader.() -> T): List<T> = List(checkedSize(1)) { read() }
 
     fun <T : Any> nullable(read: WireReader.() -> T): T? = if (input.readBoolean()) read() else null
 
-    private fun checkedSize(): Int {
+    private fun checkedSize(minBytesPerElement: Int): Int {
         val size = input.readInt()
-        // Data comes from the network, so a corrupt size must not allocate gigabytes.
-        if (size < 0 || size > MAX_ELEMENTS) throw WireFormatException("Bad length $size")
+        // Data comes from the network, so a corrupt size must not allocate more than the payload holds.
+        if (size < 0 || size > MAX_ELEMENTS || size > input.available() / minBytesPerElement) {
+            throw WireFormatException("Bad length $size")
+        }
         return size
     }
 

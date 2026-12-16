@@ -67,7 +67,8 @@ class TableActionPayload(
             },
             StreamDecoder { buf ->
                 val pos = buf.readBlockPos()
-                val op = TableOp.entries.getOrNull(buf.readVarInt()) ?: TableOp.START
+                val rawOp = buf.readVarInt()
+                val op = TableOp.entries.getOrNull(rawOp) ?: throw IllegalArgumentException("Unknown TableOp $rawOp")
                 TableActionPayload(pos, op, buf.readVarInt(), buf.readVarInt(), buf.readUtf(64), buf.readByteArray(MAX_DATA))
             },
         )
