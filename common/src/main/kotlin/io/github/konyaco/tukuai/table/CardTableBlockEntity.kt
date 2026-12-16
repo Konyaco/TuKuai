@@ -65,8 +65,10 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
     /** How much a game that may hurt its players does so in the world, see [TableSnapshot.harm]; only the [host] may change it. */
     private var harm = TableSnapshot.HARM_LETHAL
 
-    /** Seats to hurt, each with the tick it happens on, once the creeper on the table has hissed a while. */
-    private val harms = ArrayList<Pair<Seat, Long>>()
+    /** A pending creeper hit for one player, once the creeper on the table has hissed a while. */
+    private class PendingHarm(val uuid: UUID, val at: Long)
+
+    private val harms = ArrayList<PendingHarm>()
 
     private var seats: MutableList<Occupant?> = MutableList(3) { null }
     private var auto = BooleanArray(3)
@@ -209,6 +211,7 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
         tally = IntArray(count)
         rounds = 0
         matchOver = false
+        harms.clear()
     }
 
     /**
@@ -244,6 +247,7 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
             dealtIn = emptyMap()
             auto.fill(false)
         }
+        harms.clear()
         matchOver = rounds > 0
         changed()
         level.playSound(null, worldPosition, SoundEvents.BOOK_PUT, SoundSource.BLOCKS, 1f, 0.8f)
@@ -255,6 +259,13 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
         sentRevision.remove(player.uuid)
         val mine = seatOf(player.uuid)
         if (mine != null) {
+            val vehicle = player.vehicle
+            val alreadySeated = vehicle is SeatEntity && vehicle.table == worldPosition
+            if (auto[mine] && !alreadySeated) {
+                auto[mine] = false
+                timeouts[mine] = 0
+                changed()
+            }
             mount(level, player, mine)
             return
         }
@@ -304,11 +315,19 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
     }
 
     private fun takeSeat(level: ServerLevel, player: ServerPlayer, seat: Seat) {
-        seatOf(player.uuid)?.let { seats[it] = null }
+        seatOf(player.uuid)?.let {
+            seats[it] = null
+            auto[it] = false
+            timeouts[it] = 0
+            present[it] = false
+            absentChecks[it] = 0
+        }
         seats[seat] = Occupant.Human(player.uuid, player.plainTextName)
         arrivals.remove(player.uuid)
         arrivals.retainAll { seatOf(it) != null }
         arrivals += player.uuid
+        auto[seat] = false
+        timeouts[seat] = 0
         present[seat] = true
         absentChecks[seat] = 0
         lobbyChanged()
@@ -362,7 +381,7 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
                 val pos = chairPos(SeatSpot(side, along))
                 if (!level.isLoaded(pos)) continue
                 val state = level.getBlockState(pos)
-                if (state.block is ChairBlock && state.getValue(ChairBlock.FACING) != side.opposite) {
+                if (state.block is ChairBlock && state.getValue(ChairBlock.FACING) != side.opposite && ChairBlock.tableNextTo(level, pos)?.first === this) {
                     level.setBlock(pos, state.setValue(ChairBlock.FACING, side.opposite), Block.UPDATE_ALL)
                 }
             }
@@ -420,7 +439,15 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
             }
             TableOp.STAND -> {
                 if (mine == null) return
-                if (idle) seats[mine] = null else auto[mine] = true
+                if (idle) {
+                    seats[mine] = null
+                    auto[mine] = false
+                    timeouts[mine] = 0
+                    present[mine] = false
+                    absentChecks[mine] = 0
+                } else {
+                    auto[mine] = true
+                }
                 dismount(player)
                 if (idle) lobbyChanged() else changed()
             }
@@ -461,6 +488,7 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
                 rounds = 0
                 matchOver = false
                 match = null
+                harms.clear()
                 lobbyChanged()
             }
             TableOp.TIMER -> {
@@ -542,6 +570,7 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
         dealtIn = seats.indices.mapNotNull { seat -> (seats[seat] as? Occupant.Human)?.let { it.uuid to seat } }.toMap()
         auto.fill(false)
         timeouts.fill(0)
+        harms.clear()
         ready = BooleanArray(m.seatCount)
         restartTurn()
         changed()
@@ -554,7 +583,7 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
         ticks++
         if (!partsChecked) checkParts(level)
         if (isRemoved) return
-        if (ticks % 20 == 0L) {
+        if (ticks == 1L || ticks % 20 == 0L) {
             checkPresence(level)
             faceChairs(level)
         }
@@ -617,6 +646,10 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
             absentChecks[seat] = if (here) 0 else absentChecks[seat] + 1
             if (idle && absentChecks[seat] >= LOBBY_ABSENT_SECONDS) {
                 seats[seat] = null
+                auto[seat] = false
+                timeouts[seat] = 0
+                present[seat] = false
+                absentChecks[seat] = 0
                 ready.fill(false)
                 dirty = true
             }
@@ -736,7 +769,12 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
 
     private fun afterStep(level: ServerLevel, m: MatchHandle) {
         val harmed = m.takeHarmed()
-        if (harm != TableSnapshot.HARM_OFF && m.mayHarm) harmed.mapTo(harms) { it to ticks + HARM_DELAY }
+        if (harm != TableSnapshot.HARM_OFF && m.mayHarm) {
+            for (seat in harmed) {
+                val uuid = (seats.getOrNull(seat) as? Occupant.Human)?.uuid ?: continue
+                harms += PendingHarm(uuid, ticks + HARM_DELAY)
+            }
+        }
         startTurn(level, m)
         changed()
         // Each client plays the sound for a move itself, since only the game's client side knows what kind of move it was.
@@ -763,11 +801,11 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
      */
     private fun hurtPlayers(level: ServerLevel) {
         if (harms.isEmpty()) return
-        val due = harms.filter { it.second <= ticks }
+        val due = harms.filter { it.at <= ticks }
         harms -= due.toSet()
-        for ((seat, _) in due) {
-            val occupant = seats.getOrNull(seat) as? Occupant.Human ?: continue
-            val player = level.server.playerList.getPlayer(occupant.uuid) ?: continue
+        if (harm == TableSnapshot.HARM_OFF) return
+        for (pending in due) {
+            val player = level.server.playerList.getPlayer(pending.uuid) ?: continue
             val vehicle = player.vehicle
             if (vehicle !is SeatEntity || vehicle.table != worldPosition) continue
             val sources = player.damageSources()
@@ -921,6 +959,7 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
             val id = runCatching { UUID.fromString(uuid) }.getOrNull() ?: return@mapNotNull null
             seat.toIntOrNull()?.takeIf { it in 0 until count }?.let { id to it }
         }.toMap()
+        harms.clear()
         restartTurn()
         revision++
     }
