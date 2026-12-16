@@ -132,4 +132,19 @@ class RcScoringTest {
             assertTrue(s != null && hand.yaku in s.yaku.map { it.first }, "${hand.yaku} in $tiles: ${s?.yaku}")
         }
     }
+
+    @Test
+    fun `tenhou and chiihou count on seven pairs and thirteen orphans`() {
+        val sevenTenhou = RcScoring.score(RcWin(t("11m 33m 55p 77p 99s 11w 22d"), emptyList(), tile("2d"), tsumo = true, seatWind = 0, roundWind = 0, tenhou = true))!!
+        assertEquals(setOf(RcYaku.TENHOU), yaku(sevenTenhou))
+        assertEquals(1, sevenTenhou.yakuman)
+
+        val sevenChiihou = RcScoring.score(RcWin(t("11m 33m 55p 77p 99s 11w 22d"), emptyList(), tile("2d"), tsumo = true, seatWind = 1, roundWind = 0, chiihou = true))!!
+        assertEquals(setOf(RcYaku.CHIIHOU), yaku(sevenChiihou))
+        assertEquals(1, sevenChiihou.yakuman)
+
+        val kokushiTenhou = RcScoring.score(RcWin(t("19m 19p 19s 1234w 123d 1m"), emptyList(), tile("1m"), tsumo = true, seatWind = 0, roundWind = 0, tenhou = true))!!
+        assertEquals(setOf(RcYaku.KOKUSHI, RcYaku.TENHOU), yaku(kokushiTenhou))
+        assertEquals(2, kokushiTenhou.yakuman)
+    }
 }

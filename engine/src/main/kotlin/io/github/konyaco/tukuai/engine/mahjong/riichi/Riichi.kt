@@ -12,6 +12,7 @@ import io.github.konyaco.tukuai.engine.core.WireCodec
 import io.github.konyaco.tukuai.engine.mahjong.Claims
 import io.github.konyaco.tukuai.engine.mahjong.Meld
 import io.github.konyaco.tukuai.engine.mahjong.MeldKind
+import io.github.konyaco.tukuai.engine.mahjong.MjHands
 import io.github.konyaco.tukuai.engine.mahjong.Tile
 import io.github.konyaco.tukuai.engine.mahjong.TileSuit
 import io.github.konyaco.tukuai.engine.mahjong.Tiles
@@ -157,7 +158,8 @@ object Riichi : GameDefinition<RcRules, RcState, RcAction, RcView> {
     fun claimOptions(state: RcState, seat: Seat, tile: Tile, from: Seat): RcOptions {
         if (seat == from) return RcOptions.NONE
         val win = !furiten(state, seat) && winning(winFor(state, seat, tile, tsumo = false)) != null
-        if (state.liveLeft == 0 || state.riichi[seat]) return RcOptions(win = win)
+        val fourKongs = state.kongs.size == 4 && state.kongs.distinct().size > 1
+        if (state.liveLeft == 0 || fourKongs || state.riichi[seat]) return RcOptions(win = win)
         val hand = state.hands[seat]
         val counts = Tiles.counts(hand)
         val kong = counts[tile.id] >= 3 && state.kongs.size < 4
@@ -196,10 +198,17 @@ object Riichi : GameDefinition<RcRules, RcState, RcAction, RcView> {
         val closed = hand.distinct().filter { counts[it.id] == 4 }.map { it.plain }.distinct()
         if (state.riichi[seat]) {
             val drawn = state.drawn
+            val beforeHand = Tiles.minus(hand, listOf(drawn))
+            val beforeTiles = RcScoring.waits(beforeHand, state.melds[seat])
+            val before = beforeTiles.map { it.id }.toSet()
+            if (before.isEmpty()) return emptyList()
+            val sets = 4 - state.melds[seat].size
             return closed.filter { it.id == drawn.id }.filter { tile ->
-                val before = RcScoring.waits(Tiles.minus(hand, listOf(drawn)), state.melds[seat]).map { it.id }.toSet()
                 val after = RcScoring.waits(hand.filter { it.id != tile.id }, state.melds[seat] + Meld(MeldKind.CONCEALED_KONG, tile)).map { it.id }.toSet()
-                before.isNotEmpty() && before == after
+                before == after && beforeTiles.all { wait ->
+                    val shapes = MjHands.shapes(Tiles.counts(beforeHand + wait), sets)
+                    shapes.isNotEmpty() && shapes.all { shape -> shape.groups.any { !it.run && it.tile.id == tile.id } }
+                }
             }
         }
         val added = state.melds[seat].filter { it.kind == MeldKind.PUNG && counts[it.tile.id] > 0 }.map { it.tile }
@@ -268,10 +277,23 @@ object Riichi : GameDefinition<RcRules, RcState, RcAction, RcView> {
         )
     }
 
+    /** Any other seat waiting on [tile] that did not win on it becomes furiten, even when it lacked a yaku. */
+    private fun markMissedWaits(state: RcState, from: Seat, tile: Tile): RcState {
+        var missed = state.missed
+        var riichiMissed = state.riichiMissed
+        for (s in 0 until SEATS) {
+            if (s == from) continue
+            if (RcScoring.waits(state.hands[s], state.melds[s]).any { it.id == tile.id }) {
+                if (state.riichi[s]) riichiMissed = riichiMissed.replace(s, true) else missed = missed.replace(s, true)
+            }
+        }
+        return state.copy(missed = missed, riichiMissed = riichiMissed)
+    }
+
     /** Nobody took [seat]'s discard: riichi goes through, the hand may be called off, or the next player draws. */
     private fun discardStands(state: RcState, seat: Seat): RcState {
         val tile = state.claimTile!!
-        var s = settleRiichi(state, seat).copy(claimTile = null, pending = emptyList(), answers = emptyMap())
+        var s = settleRiichi(markMissedWaits(state, seat, tile), seat).copy(claimTile = null, pending = emptyList(), answers = emptyMap())
         if (s.riichi.all { it }) return abort(s, RcAbort.FOUR_RIICHI)
         val discards = s.log.filter { it.kind == RcEventKind.DISCARD }
         if (!s.interrupted && discards.size == 4 && discards.all { it.tile?.suit == TileSuit.WINDS && it.tile.id == tile.id }) return abort(s, RcAbort.FOUR_WINDS)
@@ -392,7 +414,7 @@ object Riichi : GameDefinition<RcRules, RcState, RcAction, RcView> {
         val claim = order.mapNotNull { s -> state.answers[s]?.let { s to it } }.filter { precedence(it.second) > 0 }.maxByOrNull { precedence(it.second) }
             ?: return discardStands(cleared, from)
         // The claim takes the tile, so a riichi declared with it goes through first.
-        var s = settleRiichi(cleared, from)
+        var s = settleRiichi(markMissedWaits(cleared, from, tile), from)
         val (seat, action) = claim
         val pond = s.ponds[from]
         val wasSideways = s.sideways[from] == pond.size - 1
@@ -453,7 +475,7 @@ object Riichi : GameDefinition<RcRules, RcState, RcAction, RcView> {
         val konger = state.turn
         val winners = Claims.after(konger, SEATS).filter { state.answers[it] == RcAction.Win }
         val cleared = state.copy(pending = emptyList(), answers = emptyMap())
-        if (winners.isEmpty()) return addKong(cleared, konger, tile)
+        if (winners.isEmpty()) return addKong(markMissedWaits(cleared, konger, tile), konger, tile)
         return ron(cleared, winners, tile, konger, chankan = true)
     }
 
@@ -574,7 +596,7 @@ object Riichi : GameDefinition<RcRules, RcState, RcAction, RcView> {
         }
         val lastHand = state.round == state.rules.lastRound && state.kyoku == SEATS - 1
         val dealerTop = points[state.dealer] >= points.max() && points.count { it == points.max() } == 1
-        val over = (state.rules.bust && points.any { it < 0 }) || round > state.rules.lastRound || (lastHand && dealerStays && dealerTop)
+        val over = (state.rules.bust && points.any { it < 0 }) || round > state.rules.lastRound || (lastHand && dealerStays && dealerTop && result.abort == null)
         var final = points
         var sticks = state.sticks
         if (over && sticks > 0) {

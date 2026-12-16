@@ -226,4 +226,83 @@ class RiichiTest {
         }
         assertTrue(hard > easy, "hard $hard, easy $easy")
     }
+
+    @Test
+    fun `abortive draw on all-last does not end the game when dealer is first`() {
+        val s = state(
+            hands = listOf("1m 9m 1p 9p 1s 9s 1w 2w 3w 4w 1d 2d 3d 5m", "234m 567m 234p 567p 8s", "234m 567m 234p 567p 8s", "234m 567m 234p 567p 8s"),
+            turn = 0,
+            drawn = "5m",
+            points = listOf(40000, 20000, 20000, 20000),
+            firstGo = true,
+        ).copy(firstDealer = 1, round = 0, kyoku = 3)
+        assertEquals(0, s.dealer)
+        assertTrue(game.canAbort(s, 0))
+        val after = s.act(0, RcAction.Abort)
+        assertEquals(RcPhase.HAND_OVER, after.phase)
+        assertEquals(RcAbort.NINE_TERMINALS, after.result!!.abort)
+    }
+
+    @Test
+    fun `four kongs cannot be bypassed by pung or chow`() {
+        val s = state(
+            hands = listOf("123m 456p 789s 22m 5m", "55m 234p 678p 234s 99s", "234m 567p 234s 789s 9m", "234m 567p 234s 789s 9m"),
+            turn = 0,
+            drawn = "5m",
+        ).copy(kongs = listOf(0, 0, 0, 1))
+        val opts = game.claimOptions(s, 1, tile("5m"), 0)
+        assertFalse(opts.pung)
+        assertFalse(opts.kong)
+        assertTrue(opts.chows.isEmpty())
+        val after = s.act(0, RcAction.Discard(tile("5m")))
+        assertEquals(RcPhase.HAND_OVER, after.phase)
+        assertEquals(RcAbort.FOUR_KONGS, after.result!!.abort)
+    }
+
+    @Test
+    fun `passing a winning shape without yaku triggers temporary furiten`() {
+        // Seat 2 has open hand waiting on 1m (no yaku) and 4m (tanyao).
+        val s = state(
+            hands = listOf("1m 9p 9s 1w 2w 3w 4w 1d 2d 3d 7m 8m 9m 2p", "4m 9p 9s 1w 2w 3w 4w 1d 2d 3d 7m 8m 9m", "23m 567p 44s 678s", "9p 9s 1w 2w 3w 4w 1d 2d 3d 7m 8m 9m 2p"),
+            turn = 0,
+            drawn = "1m",
+            live = "9p 9s 8p 8s",
+        ).copy(melds = listOf(emptyList(), emptyList(), listOf(io.github.konyaco.tukuai.engine.mahjong.Meld(io.github.konyaco.tukuai.engine.mahjong.MeldKind.CHOW, tile("2p"), 1)), emptyList()))
+        val afterFirst = s.act(0, RcAction.Discard(tile("1m")))
+        assertTrue(afterFirst.missed[2], "1m passed without yaku must trigger temporary furiten for seat 2")
+        val opts = game.claimOptions(afterFirst, 2, tile("4m"), 1)
+        assertFalse(opts.win, "seat 2 cannot ron 4m while in temporary furiten")
+    }
+
+    @Test
+    fun `ankan after riichi rejects changing hand decomposition`() {
+        val s = state(
+            hands = listOf("1111m 222m 333m 456p 7m", "234m 567m 234p 567p 8s", "234m 567m 234p 567p 8s", "234m 567m 234p 567p 8s"),
+            turn = 0,
+            drawn = "1m",
+        ).copy(riichi = listOf(true, false, false, false))
+        assertTrue(game.kongs(s, 0).isEmpty(), "okurikan changing 123m x3 decomposition must be forbidden")
+
+        val legal = state(
+            hands = listOf("1111m 456m 789m 456p 7m", "234m 567m 234p 567p 8s", "234m 567m 234p 567p 8s", "234m 567m 234p 567p 8s"),
+            turn = 0,
+            drawn = "1m",
+        ).copy(riichi = listOf(true, false, false, false))
+        assertEquals(listOf(tile("1m")), game.kongs(legal, 0))
+    }
+
+    @Test
+    fun `latestMeld highlights the upgraded meld after added kong`() {
+        val m0 = io.github.konyaco.tukuai.engine.mahjong.Meld(io.github.konyaco.tukuai.engine.mahjong.MeldKind.ADDED_KONG, tile("5m"), 1)
+        val m1 = io.github.konyaco.tukuai.engine.mahjong.Meld(io.github.konyaco.tukuai.engine.mahjong.MeldKind.PUNG, tile("2p"), 2)
+        val s = state(
+            hands = listOf("234m 567p 78s", "234m 567m 234p 567p 8s", "234m 567m 234p 567p 8s", "234m 567m 234p 567p 8s"),
+            turn = 0,
+            drawn = "7s",
+        ).copy(
+            melds = listOf(listOf(m0, m1), emptyList(), emptyList(), emptyList()),
+            log = listOf(RcEvent(0, RcEventKind.KONG, tile("5m"), meld = io.github.konyaco.tukuai.engine.mahjong.MeldKind.ADDED_KONG)),
+        )
+        assertEquals(0 to 0, game.view(s, 0).latestMeld)
+    }
 }

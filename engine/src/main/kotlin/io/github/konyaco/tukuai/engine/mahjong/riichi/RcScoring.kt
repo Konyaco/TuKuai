@@ -211,7 +211,12 @@ object RcScoring {
             for ((rsets, wait) in placements(win, shape)) candidates += standard(win, rsets, shape.pair, wait, menzen)
         }
         if (win.melds.isEmpty() && MjHands.isSevenPairs(c, fourAsTwoPairs = false)) candidates += sevenPairs(win)
-        if (win.melds.isEmpty() && isThirteenOrphans(c)) candidates += finish(win, listOf(RcYaku.KOKUSHI), 0, true)
+        if (win.melds.isEmpty() && isThirteenOrphans(c)) {
+            val yakuman = arrayListOf(RcYaku.KOKUSHI)
+            if (win.tenhou) yakuman += RcYaku.TENHOU
+            if (win.chiihou) yakuman += RcYaku.CHIIHOU
+            candidates += finish(win, yakuman, 0, true)
+        }
         return candidates.maxWithOrNull(compareBy<RcScore> { it.yaku.isNotEmpty() }.thenBy { it.base }.thenBy { it.han }.thenBy { it.fu })
     }
 
@@ -242,8 +247,12 @@ object RcScoring {
 
     private fun sevenPairs(win: RcWin): RcScore {
         val all = win.concealed
+        val yakuman = ArrayList<RcYaku>()
+        if (win.tenhou) yakuman += RcYaku.TENHOU
+        if (win.chiihou) yakuman += RcYaku.CHIIHOU
+        if (all.all { it.isHonour }) yakuman += RcYaku.TSUUIISOU
+        if (yakuman.isNotEmpty()) return finish(win, yakuman, 25, true)
         val yaku = ArrayList<RcYaku>()
-        if (all.all { it.isHonour }) return finish(win, listOf(RcYaku.TSUUIISOU), 25, true)
         yaku += RcYaku.CHIITOITSU
         situational(win, yaku, true)
         if (all.none { it.isTerminalOrHonour }) yaku += RcYaku.TANYAO
