@@ -42,7 +42,8 @@ object GbUi : GameUi {
 
     override fun turnSeat(table: ClientTable): Int? {
         val view = table.view as? GbView ?: return null
-        return if (view.phase == GbPhase.PLAY) view.toAct else null
+        if (view.phase == GbPhase.OVER) return null
+        return view.seat?.takeIf { it in view.actors } ?: view.toAct
     }
 
     /** A click of tiles for a discard, a knock for a claim or kong, a fanfare for a win. */

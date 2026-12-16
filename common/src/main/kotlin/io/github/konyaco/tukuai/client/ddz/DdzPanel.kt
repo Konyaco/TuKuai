@@ -190,8 +190,17 @@ class DdzPanel(private val screen: PanelHost) : GamePanel {
         if (!finished) renderTop(g, table, view) else renderTitle(g, table)
         renderOpponent(g, table, view, left, recent[left], Place.LEFT)
         renderOpponent(g, table, view, right, recent[right], Place.RIGHT)
-        // At the end the result covers the player across, and lists them with everyone else.
-        if (seats == 4 && !finished) renderOpponent(g, table, view, (me + 2) % seats, recent[(me + 2) % seats], Place.TOP)
+        // At the end the result covers the player across, so only their revealed hand goes below it.
+        if (seats == 4) {
+            val across = (me + 2) % seats
+            if (!finished) {
+                renderOpponent(g, table, view, across, recent[across], Place.TOP)
+            } else {
+                view.revealedHands.getOrNull(across)?.let { cards ->
+                    PanelText.cards(g, cards.sortedWith(DDZ_ORDER.reversed()), width / 2, RESULT_TOP + resultHeight(view) + 4, 0.5f, 4, PanelText.Align.CENTER)
+                }
+            }
+        }
 
         // Your own last move above your hand, or on your turn, whether anything beats the table and what you picked.
         if (!finished) {
@@ -308,10 +317,8 @@ class DdzPanel(private val screen: PanelHost) : GamePanel {
         if (revealed != null) {
             val cards = revealed.sortedWith(DDZ_ORDER.reversed())
             if (place == Place.TOP) {
-                // At the end the result covers the top, so the hand across goes below it; in a
-                // replay it goes beside the box.
-                if (finished) PanelText.cards(g, cards, width / 2, RESULT_TOP + resultHeight(view) + 4, 0.5f, 4, PanelText.Align.CENTER)
-                else PanelText.cards(g, cards, x + boxW + 8, y, 0.5f, 4, PanelText.Align.LEFT)
+                // In a replay the across player's hand goes beside their box.
+                PanelText.cards(g, cards, x + boxW + 8, y, 0.5f, 4, PanelText.Align.LEFT)
             } else {
                 // A watcher sees hands while play goes on; with the box compact, its last move comes first.
                 val under = boxH + 4

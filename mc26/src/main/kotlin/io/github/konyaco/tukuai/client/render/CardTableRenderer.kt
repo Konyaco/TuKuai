@@ -46,4 +46,7 @@ open class CardTableRenderer(@Suppress("UNUSED_PARAMETER") context: BlockEntityR
             collector.submitText(pose, x, y, line, false, Font.DisplayMode.POLYGON_OFFSET, TableArt.FULL_BRIGHT, TableArt.TEXT_COLOR, 0, 0)
         }
     }
+
+    /** The table reaches over the blocks around its middle, which may be in chunks the game is not drawing. */
+    override fun shouldRenderOffScreen(): Boolean = true
 }

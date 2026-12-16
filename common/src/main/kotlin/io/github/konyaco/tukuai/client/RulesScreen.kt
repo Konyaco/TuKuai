@@ -427,7 +427,8 @@ class RulesScreen(
                 if (next in sections.indices) {
                     section = next
                     scroll = 0
-                    listScroll = listScroll.coerceIn((section + 1) * ROW - (listBottom() - top), section * ROW).coerceAtLeast(0)
+                    val minScroll = ((section + 1) * ROW - (listBottom() - top)).coerceAtMost(section * ROW)
+                    listScroll = listScroll.coerceIn(minScroll, section * ROW).coerceAtLeast(0)
                     rebuildWidgets()
                 }
             }

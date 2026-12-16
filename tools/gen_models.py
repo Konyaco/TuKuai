@@ -251,10 +251,11 @@ def chair_frame():
         "down": face("#wood", [1, 1, 15, 15]),
     })
     # The back: rails and a centre splat between the posts, flush with their front, so the
-    # cushion meets them without a gap.
+    # cushion meets them without a gap. Split at y = 16 so the splat's UV stays within one texture.
     back = [
         grain_box([4, b1, 12], [12, 14, 13], "#leg", "x", skip=("down", "east", "west")),
-        grain_box([7, 14, 12], [9, 19, 13], "#leg", "y", skip=("up", "down")),
+        grain_box([7, 14, 12], [9, 16, 13], "#leg", "y", skip=("up", "down")),
+        grain_box([7, 16, 12], [9, 19, 13], "#leg", "y", skip=("up", "down")),
         grain_box([4, 19, 12], [12, BACK, 13], "#leg", "x", skip=("east", "west")),
         grain_box([5, BACK, 12], [11, BACK + 1, 13], "#leg", "x", skip=("down",)),
     ]
@@ -275,8 +276,11 @@ def chair_cushion():
         "elements": [
             # From the front of the seat back to the rails of the back.
             box([2, b1, 2], [14, SEAT - 0.5, 12], {
-                d: face("#cushion", [2, 16 - SEAT + 0.5, 14, 16 - b1] if d in ("north", "south") else [2, 16 - SEAT + 0.5, 12, 16 - b1])
-                for d in ("north", "east", "west")
+                **{
+                    d: face("#cushion", [2, 16 - SEAT + 0.5, 14, 16 - b1] if d in ("north", "south") else [2, 16 - SEAT + 0.5, 12, 16 - b1])
+                    for d in ("north", "east", "west")
+                },
+                "up": face("#cushion", [2, 2, 14, 12]),
             }),
             # A slightly smaller top layer rounds the cushion's edge.
             box([2.5, SEAT - 0.5, 2.5], [13.5, SEAT, 12], {
