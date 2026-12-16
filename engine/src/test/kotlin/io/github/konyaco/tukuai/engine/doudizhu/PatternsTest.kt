@@ -142,4 +142,21 @@ class PatternsTest {
         assertTrue(leads.any { it.pattern.type == PatternType.ROCKET })
         assertTrue(leads.none { it.pattern.type == PatternType.TRIO_SINGLE })
     }
+
+    @Test
+    fun `options use a quad as two kicker pairs and accept seven-step planes with custom rules`() {
+        val planeHand = cards("5 5 5 6 6 6 7 7 7 7")
+        val planeBeat = Pattern(PatternType.PLANE_PAIRS, 3, 2)
+        val planeOpts = Patterns.options(planeHand, planeBeat, DdzRules.CLASSIC)
+        assertTrue(planeOpts.any { it.pattern == Pattern(PatternType.PLANE_PAIRS, 5, 2) && it.cards.size == 10 })
+
+        val fourHand = cards("5 5 5 5 7 7 7 7")
+        val fourBeat = Pattern(PatternType.FOUR_TWO_PAIRS, 4)
+        val fourOpts = Patterns.options(fourHand, fourBeat, DdzRules.CLASSIC)
+        assertTrue(fourOpts.any { it.pattern == Pattern(PatternType.FOUR_TWO_PAIRS, 5) && it.cards.size == 8 })
+
+        val customFour = DdzRules(players = 4, trioSingles = true)
+        val plane7 = cards2("3 3 3 4 4 4 5 5 5 6 6 6 7 7 7 8 8 8 9 9 9 10 J Q K A 2 BJ")
+        assertTrue(Patterns.classify(plane7, customFour).any { it == Pattern(PatternType.PLANE_SINGLES, 3, 7) })
+    }
 }

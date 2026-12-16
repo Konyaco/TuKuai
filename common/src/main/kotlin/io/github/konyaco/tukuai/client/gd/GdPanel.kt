@@ -77,7 +77,7 @@ class GdPanel(private val screen: PanelHost) : GamePanel {
     private fun owesReturn(table: ClientTable, view: GdView): Boolean = live(table) && view.owedReturn != null
 
     /** The one picked card, when it may be given back. */
-    private fun returnChoice(view: GdView): PlayingCard? = selected.singleOrNull()?.takeIf { it in Guandan.returnable(view.hand) }
+    private fun returnChoice(view: GdView): PlayingCard? = selected.singleOrNull()?.takeIf { it in Guandan.returnable(view.hand, view.levelRank) }
 
     // ---- Buttons -------------------------------------------------------------------------------
 

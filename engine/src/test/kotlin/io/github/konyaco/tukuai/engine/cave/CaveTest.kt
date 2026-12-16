@@ -214,4 +214,12 @@ class CaveTest {
         }
         assertFalse(Cave.view(s, 0).danger() == 0.0)
     }
+
+    @Test
+    fun `staying deeper when the deck is empty shares leftover path emeralds`() {
+        val s = state(deck = emptyList(), path = listOf(PathCard(vein(10), 6)), pack = listOf(4, 2, 0))
+            .copy(inside = listOf(true, true, false))
+        val after = Cave.apply(Cave.apply(s, 0, CaveAction.Deeper), 1, CaveAction.Deeper)
+        assertEquals(listOf(7, 5, 0), after.chest)
+    }
 }

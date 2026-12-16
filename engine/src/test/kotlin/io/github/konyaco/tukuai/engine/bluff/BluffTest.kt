@@ -277,4 +277,20 @@ class BluffTest {
         assertTrue(normal > 0, "normal computer fell behind easy by $normal points")
         assertTrue(hard > 0, "hard computer fell behind normal by $hard points")
     }
+
+    @Test
+    fun `normal computer respects maxPlay of one even when bluffing`() {
+        val rules = BluffRules(players = 3, handSize = 5, maxPlay = 1)
+        for (seed in 0L until 30L) {
+            val match = Match(Bluff, rules, seed)
+            val bots = List(3) { io.github.konyaco.tukuai.engine.bluff.bot.BluffBot(BotLevel.NORMAL, seed * 13 + it) }
+            var steps = 0
+            while (match.result == null && steps++ < 400) {
+                val seat = match.toAct!!
+                val action = bots[seat].act(match.view(seat))
+                if (action is BluffAction.Play) assertTrue(action.cards.size <= 1)
+                match.apply(seat, action)
+            }
+        }
+    }
 }

@@ -91,12 +91,15 @@ object Cave : GameDefinition<CaveRules, CaveState, CaveAction, CaveView> {
         val inside = state.inside.indices.filter { state.inside[it] }
         val card = state.deck.firstOrNull()
         if (card == null) {
-            val log = listOf(CaveEvent(CaveEventKind.EMPTY, state.round, count = inside.size)) +
-                inside.map { CaveEvent(CaveEventKind.BACK, state.round, it, amount = state.pack[it]) }
+            val n = inside.size
+            val share = state.path.sumOf { it.left / n }
+            val log = listOf(CaveEvent(CaveEventKind.EMPTY, state.round, count = n)) +
+                inside.map { CaveEvent(CaveEventKind.BACK, state.round, it, amount = state.pack[it] + share, count = share) }
             return endRound(
                 state.copy(
+                    path = state.path.map { it.copy(left = it.left % n) },
                     inside = List(state.players) { false },
-                    chest = state.chest.mapIndexed { s, c -> c + state.pack[s] },
+                    chest = state.chest.mapIndexed { s, c -> if (s in inside) c + state.pack[s] + share else c },
                     pack = List(state.players) { 0 },
                     log = state.log + log,
                 ),

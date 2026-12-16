@@ -62,7 +62,7 @@ class UnoBot(private val level: BotLevel, seed: Long) : Bot<UnoView, UnoAction> 
         if (threat) {
             score += when (face.kind) {
                 UnoKind.SKIP, UnoKind.DRAW_TWO, UnoKind.WILD_DRAW_FOUR -> 45
-                UnoKind.REVERSE -> if (view.players > 2 && view.handCounts[(seat - view.direction).mod(view.players)] > 2) 35 else 0
+                UnoKind.REVERSE -> if (view.players == 2 || view.handCounts[(seat - view.direction).mod(view.players)] > 2) 35 else 0
                 else -> 0
             }
         }

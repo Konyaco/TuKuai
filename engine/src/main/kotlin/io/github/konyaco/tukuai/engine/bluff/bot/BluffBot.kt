@@ -69,7 +69,7 @@ class BluffBot(private val level: BotLevel, seed: Long) : Bot<BluffView, BluffAc
         }
         // A lie: one card is the likeliest to pass, two to get rid of a hand quickly.
         val count = if (level == BotLevel.NORMAL && odd.size > 3 && random.nextInt(4) == 0) 2 else 1
-        return odd.take(count)
+        return odd.take(minOf(count, max))
     }
 
     companion object {

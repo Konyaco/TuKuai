@@ -43,7 +43,8 @@ class GdBot(private val level: BotLevel, seed: Long, private val playouts: Int =
 
     /** The card to give back for a tribute: the one the hand misses least, or for EASY just the lowest. */
     private fun giveBack(view: GdView): PlayingCard {
-        val choices = Guandan.returnable(view.hand).filterNot { it.isWild(view.levelRank) }.ifEmpty { Guandan.returnable(view.hand) }
+        val allowed = Guandan.returnable(view.hand, view.levelRank)
+        val choices = allowed.filterNot { it.isWild(view.levelRank) }.ifEmpty { allowed }
         if (level == BotLevel.EASY) return choices.minWith(GdCards.ascending(view.levelRank))
         return choices.distinct().maxWith(
             compareBy<PlayingCard> { GdHandAnalysis.score(GdCards.minus(view.hand, listOf(it))!!, view.levelRank) }

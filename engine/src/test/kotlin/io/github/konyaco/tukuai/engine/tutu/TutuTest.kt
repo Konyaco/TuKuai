@@ -312,6 +312,12 @@ class TutuTest {
         assertEquals(listOf(0, 0, 0), tie.settlement!!.scores)
         val split = Tutu.apply(state(listOf(listOf("B1", "B2"), listOf("G1", "G2"), listOf("P1", "P2", "P3")), top = "Y9", drawPile = listOf("Y4")), 0, TutuAction.Draw)
         assertEquals(setOf(1), split.settlement!!.winners)
+
+        // Shovel emptying the draw pile with a fuse at 1 ends immediately without a spurious BOOM.
+        val shovelState = state(listOf(listOf("B+2", "B2"), listOf("G1", "G2", "G3"), listOf("P1", "P2")), top = "B1", drawPile = listOf("P4")).copy(fuses = listOf(1))
+        val shovelEnd = Tutu.apply(shovelState, 0, TutuAction.Play(shovelState.hands[0].first()))
+        assertTrue(shovelEnd.settlement!!.pileEmpty)
+        assertTrue(shovelEnd.log.none { it.kind == TutuEventKind.BOOM })
     }
 
     @Test

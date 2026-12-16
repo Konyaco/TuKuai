@@ -44,9 +44,9 @@ object Guandan : GameDefinition<GdRules, GdState, GdAction, GdView> {
         else -> 1
     }
 
-    /** The cards that may be given back for a tribute: 10 or lower, or anything when there are none. */
-    fun returnable(hand: List<PlayingCard>): List<PlayingCard> {
-        val low = hand.filter { it is PlayingCard.Regular && GdValue.natural(it.rank) <= GdValue.TEN }
+    /** The cards that may be given back for a tribute: 10 or lower (never level cards or jokers), or anything when there are none. */
+    fun returnable(hand: List<PlayingCard>, level: Rank): List<PlayingCard> {
+        val low = hand.filter { it is PlayingCard.Regular && it.gdValue(level) <= GdValue.TEN }
         return low.ifEmpty { hand }
     }
 
@@ -244,8 +244,8 @@ object Guandan : GameDefinition<GdRules, GdState, GdAction, GdView> {
         val index = state.tributes.indexOfFirst { it.to == state.turn && it.returned == null }
         val tribute = state.tributes.getOrNull(index) ?: throw IllegalActionException("Nothing to give back")
         val hand = state.hands[state.turn]
-        if (card !in returnable(hand)) throw IllegalActionException("Give back a card of 10 or lower")
         val rank = state.levelRank
+        if (card !in returnable(hand, rank)) throw IllegalActionException("Give back a card of 10 or lower")
         val hands = state.hands.mapIndexed { s, h ->
             when (s) {
                 state.turn -> GdCards.minus(h, listOf(card))!!

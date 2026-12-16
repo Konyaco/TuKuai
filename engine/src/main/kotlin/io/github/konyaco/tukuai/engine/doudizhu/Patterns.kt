@@ -134,7 +134,7 @@ object Patterns {
     }
 
     private fun addPlanesWithKickers(counts: IntArray, total: Int, rules: DdzRules, found: MutableSet<Pattern>) {
-        for (length in 2..6) {
+        for (length in 2..8) {
             val singles = total == 4 * length && rules.trioSingles
             val pairs = total == 5 * length
             if (!singles && !pairs) continue
@@ -201,7 +201,7 @@ object Patterns {
         addSequences(counts, 1, 5, PatternType.STRAIGHT, toBeat, ::wants, ::add)
         addSequences(counts, 2, 3, PatternType.PAIR_STRAIGHT, toBeat, ::wants, ::add)
         addSequences(counts, 3, 2, PatternType.PLANE, toBeat, ::wants, ::add)
-        for (length in 2..6) {
+        for (length in 2..8) {
             for (start in DdzValue.THREE..DdzValue.HIGHEST_IN_SEQUENCE - length + 1) {
                 val run = (start until start + length).toList()
                 if (run.any { counts[it] < 3 }) continue
@@ -257,8 +257,10 @@ object Patterns {
             .filter { it !in exclude && counts[it] >= width }
             .sortedWith(compareBy<Int> { counts[it] }.thenBy { it })
         if (pairs) {
-            if (candidates.size < groups) return null
-            return candidates.take(groups).flatMap { listOf(it, it) }
+            // Prefer true pairs before splitting 4+ of a kind into multiple kicker pairs.
+            val pool = candidates.flatMap { v -> List(counts[v] / 2) { v } }
+            if (pool.size < groups) return null
+            return pool.take(groups).flatMap { listOf(it, it) }
         }
         // Singles may repeat a value, but a rocket split into kickers would waste it, so jokers go last.
         val pool = candidates.flatMap { v -> List(minOf(counts[v], 2)) { v } }

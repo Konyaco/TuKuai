@@ -226,6 +226,25 @@ object GdPatterns {
                     need += width - have.size
                 }
                 if (need > wild.size) continue
+                if (type == GdPatternType.STRAIGHT) {
+                    val suits = cards.filterIsInstance<PlayingCard.Regular>().map { it.suit }.distinct()
+                    if (suits.size <= 1) {
+                        val singleSuit = suits.firstOrNull()
+                        val swapped = cards.indices.firstNotNullOfOrNull { idx ->
+                            val current = cards[idx] as? PlayingCard.Regular ?: return@firstNotNullOfOrNull null
+                            byRank[current.rank].orEmpty()
+                                .filterIsInstance<PlayingCard.Regular>()
+                                .firstOrNull { it.suit != singleSuit }
+                                ?.let { alt -> idx to alt }
+                        }
+                        if (swapped != null) {
+                            cards[swapped.first] = swapped.second
+                        } else {
+                            // All-same-suit 5-card run is always read as STRAIGHT_FLUSH, emitted below.
+                            continue
+                        }
+                    }
+                }
                 add(cards + wild.take(need), GdPattern(type, start + length - 1, width * length))
             }
         }

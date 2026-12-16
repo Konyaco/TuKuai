@@ -2,6 +2,7 @@ package io.github.konyaco.tukuai.engine.guandan
 
 import io.github.konyaco.tukuai.engine.card.PlayingCard
 import io.github.konyaco.tukuai.engine.card.Rank
+import io.github.konyaco.tukuai.engine.card.Suit
 import io.github.konyaco.tukuai.engine.core.IllegalActionException
 import io.github.konyaco.tukuai.engine.guandan.GdPatternType.BOMB
 import io.github.konyaco.tukuai.engine.guandan.GdPatternType.FULL_HOUSE
@@ -272,11 +273,11 @@ class GuandanTest {
         assertEquals(paid.filterNot { it.isWild(s.levelRank) }.maxOf { it.gdValue(s.levelRank) }, tribute.card.gdValue(s.levelRank))
         assertEquals(GdPhase.RETURN, s.phase)
         assertEquals(0, s.turn)
-        val high = s.hands[0].firstOrNull { it is PlayingCard.Regular && GdValue.natural(it.rank) > 10 }
-        if (high != null && Guandan.returnable(s.hands[0]).none { it == high }) {
+        val high = s.hands[0].firstOrNull { it is PlayingCard.Regular && it.gdValue(s.levelRank) > GdValue.TEN }
+        if (high != null && Guandan.returnable(s.hands[0], s.levelRank).none { it == high }) {
             assertThrows<IllegalActionException> { Guandan.apply(s, 0, GdAction.Return(high)) }
         }
-        val back = Guandan.returnable(s.hands[0]).first()
+        val back = Guandan.returnable(s.hands[0], s.levelRank).first()
         s = Guandan.apply(s, 0, GdAction.Return(back))
         assertEquals(GdPhase.PLAYING, s.phase)
         assertEquals(3, s.turn, "whoever paid leads")
@@ -299,9 +300,9 @@ class GuandanTest {
         assertTrue(big.card.gdValue(s.levelRank) >= small.card.gdValue(s.levelRank))
         assertEquals(big.from, s.leader)
         // Both winners give back, the first one first.
-        var t = Guandan.apply(s, 0, GdAction.Return(Guandan.returnable(s.hands[0]).first()))
+        var t = Guandan.apply(s, 0, GdAction.Return(Guandan.returnable(s.hands[0], s.levelRank).first()))
         assertEquals(2, t.turn)
-        t = Guandan.apply(t, 2, GdAction.Return(Guandan.returnable(t.hands[2]).first()))
+        t = Guandan.apply(t, 2, GdAction.Return(Guandan.returnable(t.hands[2], t.levelRank).first()))
         assertEquals(GdPhase.PLAYING, t.phase)
         assertEquals(big.from, t.turn)
     }
@@ -376,5 +377,34 @@ class GuandanTest {
             val lead = GdPatterns.classify(play.first, level).first()
             assertEquals(play.third, GdPatterns.readingFor(play.second, lead, level) != null, name)
         }
+    }
+
+    @Test
+    fun `returnable excludes level cards and wildcards on levels two through ten`() {
+        val hand = listOf(
+            PlayingCard.Regular(Rank.FIVE, Suit.HEARTS),
+            PlayingCard.Regular(Rank.FIVE, Suit.SPADES),
+            PlayingCard.Regular(Rank.NINE, Suit.CLUBS),
+            PlayingCard.Regular(Rank.KING, Suit.DIAMONDS),
+        )
+        assertEquals(listOf(PlayingCard.Regular(Rank.NINE, Suit.CLUBS)), Guandan.returnable(hand, Rank.FIVE))
+    }
+
+    @Test
+    fun `straight options do not mislabel a straight flush as a regular straight`() {
+        val onlyFlush = listOf(
+            PlayingCard.Regular(Rank.THREE, Suit.SPADES),
+            PlayingCard.Regular(Rank.FOUR, Suit.SPADES),
+            PlayingCard.Regular(Rank.FIVE, Suit.SPADES),
+            PlayingCard.Regular(Rank.SIX, Suit.SPADES),
+            PlayingCard.Regular(Rank.SEVEN, Suit.SPADES),
+        )
+        val optsOnly = GdPatterns.options(onlyFlush, null, Rank.TWO)
+        assertTrue(optsOnly.none { it.pattern.type == GdPatternType.STRAIGHT })
+        assertTrue(optsOnly.any { it.pattern.type == GdPatternType.STRAIGHT_FLUSH })
+
+        val withOffSuit = onlyFlush + PlayingCard.Regular(Rank.THREE, Suit.CLUBS)
+        val straight = GdPatterns.options(withOffSuit, null, Rank.TWO).firstOrNull { it.pattern.type == GdPatternType.STRAIGHT }
+        assertTrue(straight != null && straight.cards.map { (it as PlayingCard.Regular).suit }.distinct().size > 1)
     }
 }

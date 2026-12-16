@@ -239,6 +239,7 @@ object Tutu : GameDefinition<TutuRules, TutuState, TutuAction, TutuView> {
 
     /** Hands the turn to [seat]; lit TNT burns down a turn and may blow up in their face. */
     private fun beginTurn(state: TutuState, seat: Seat, log: MutableList<TutuEvent>): TutuState {
+        if (state.drawPile.isEmpty()) return finishOnEmptyPile(state)
         var s = state.copy(turn = seat, drawn = null)
         if (s.fuses.isNotEmpty()) {
             val burnt = s.fuses.map { it - 1 }
