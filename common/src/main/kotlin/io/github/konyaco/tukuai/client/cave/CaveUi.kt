@@ -301,6 +301,14 @@ object CaveUi : GameUi {
         }
     }
 
+    override fun forget(pos: BlockPos) {
+        endings.remove(pos)
+    }
+
+    override fun reset() {
+        endings.clear()
+    }
+
     /** How long a round's end stays on the table, and when a creeper that ended it goes off, matching the harm it does. */
     const val LINGER_TICKS = 60L
     const val HISS_TICKS = 30L

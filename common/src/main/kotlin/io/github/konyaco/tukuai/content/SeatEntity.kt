@@ -47,6 +47,7 @@ class SeatEntity(type: EntityType<*>, level: Level) : CompatEntity(type, level) 
         val holds = if (pos == null) {
             level().getBlockState(blockPosition()).block is ChairBlock
         } else {
+            if (!level().isLoaded(pos)) return
             level().getBlockEntity(pos) is CardTableBlockEntity
         }
         if (passengers.isEmpty() || !holds) {

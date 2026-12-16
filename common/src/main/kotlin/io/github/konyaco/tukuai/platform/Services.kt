@@ -4,6 +4,7 @@ import java.nio.file.Path
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.item.DyeColor
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityType
@@ -39,4 +40,7 @@ object Services {
 
     /** Opens a replay (its name and encoded bytes) the server sent. */
     var openReplay: (String, ByteArray) -> Unit = { _, _ -> }
+
+    /** The synced felt colour of the table at [pos] on the client, or null if unknown. */
+    var tableFelt: (BlockPos) -> DyeColor? = { null }
 }

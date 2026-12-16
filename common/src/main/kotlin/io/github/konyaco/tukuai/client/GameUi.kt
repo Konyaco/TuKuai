@@ -4,6 +4,7 @@ import io.github.konyaco.tukuai.compat.*
 import io.github.konyaco.tukuai.content.TableSeats
 import io.github.konyaco.tukuai.table.TableOp
 import net.minecraft.client.gui.components.Button
+import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
 
@@ -35,6 +36,12 @@ interface GameUi {
 
     /** Called every client tick for each table nearby, for smoke and sparks that go on while a game does. */
     fun tick(table: ClientTable) {}
+
+    /** Drops any per-table client effects kept for [pos], once the table is gone or out of range. */
+    fun forget(pos: BlockPos) {}
+
+    /** Drops all per-table client effects, when leaving a level or changing dimension. */
+    fun reset() {}
 }
 
 /** The screen a [GamePanel] is drawn in: the table screen, or the replay viewer. */
@@ -189,4 +196,6 @@ object GameUis {
     }
 
     operator fun get(id: String): GameUi? = uis[id]
+
+    fun all(): Collection<GameUi> = uis.values
 }

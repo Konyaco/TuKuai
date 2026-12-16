@@ -139,6 +139,7 @@ object ClientTables {
         if (current !== level) {
             level = current
             tables.clear()
+            for (ui in GameUis.all()) ui.reset()
         }
     }
 
@@ -153,9 +154,19 @@ object ClientTables {
         ticks++
         forgetOldLevel()
         val player = Minecraft.getInstance().player ?: return
-        for (table in tables.values) table.ui?.tick(table)
-        if (ticks % 40 == 0L) {
-            tables.keys.removeIf { net.minecraft.world.phys.Vec3.atCenterOf(it).distanceToSqr(player.position()) > FORGET_RANGE * FORGET_RANGE }
+        val currentLevel = level
+        val checkRange = ticks % 40 == 0L
+        val iter = tables.entries.iterator()
+        while (iter.hasNext()) {
+            val (pos, table) = iter.next()
+            val gone = currentLevel != null && currentLevel.isLoaded(pos) && currentLevel.getBlockState(pos).block !is CardTableBlock
+            val far = checkRange && net.minecraft.world.phys.Vec3.atCenterOf(pos).distanceToSqr(player.position()) > FORGET_RANGE * FORGET_RANGE
+            if (gone || far) {
+                iter.remove()
+                table.ui?.forget(pos)
+            } else {
+                table.ui?.tick(table)
+            }
         }
     }
 }

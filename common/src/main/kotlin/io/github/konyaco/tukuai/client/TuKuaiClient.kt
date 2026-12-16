@@ -15,6 +15,7 @@ import io.github.konyaco.tukuai.compat.currentScreen
 import io.github.konyaco.tukuai.compat.isLoading
 import io.github.konyaco.tukuai.platform.ClientPlatform
 import io.github.konyaco.tukuai.platform.Services
+import net.minecraft.world.item.DyeColor
 
 /** Client setup shared by both loaders; each loader also registers the renderers and network handlers. */
 object TuKuaiClient {
@@ -23,6 +24,7 @@ object TuKuaiClient {
         Services.openTable = TableScreen::open
         Services.receiveTable = ClientTables::receive
         Services.openReplay = ReplayScreen::open
+        Services.tableFelt = { pos -> ClientTables[pos]?.snapshot?.felt?.let(DyeColor::byId) }
         GameUis.register(DdzUi)
         GameUis.register(UnoUi)
         GameUis.register(TutuUi)

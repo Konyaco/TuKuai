@@ -22,6 +22,8 @@ import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.HorizontalDirectionalBlock
 import net.minecraft.world.level.block.LevelEvent
+import net.minecraft.world.level.block.Mirror
+import net.minecraft.world.level.block.Rotation
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityTicker
 import net.minecraft.world.level.block.entity.BlockEntityType
@@ -81,6 +83,28 @@ open class CardTableBlock(properties: BlockBehaviour.Properties) : CompatBaseEnt
 
     override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block, BlockState>) {
         builder.add(FACING, partProperty, WOOD)
+    }
+
+    override fun rotate(state: BlockState, rotation: Rotation): BlockState {
+        val part = state.getValue(partProperty)
+        val dx = dxOf(part)
+        val dz = dzOf(part)
+        val east = rotation.rotate(Direction.EAST)
+        val south = rotation.rotate(Direction.SOUTH)
+        val ndx = dx * east.stepX + dz * south.stepX
+        val ndz = dx * east.stepZ + dz * south.stepZ
+        return state.setValue(FACING, rotation.rotate(state.getValue(FACING))).setValue(partProperty, partAt(ndx, ndz))
+    }
+
+    override fun mirror(state: BlockState, mirror: Mirror): BlockState {
+        val part = state.getValue(partProperty)
+        val dx = dxOf(part)
+        val dz = dzOf(part)
+        val east = mirror.mirror(Direction.EAST)
+        val south = mirror.mirror(Direction.SOUTH)
+        val ndx = dx * east.stepX + dz * south.stepX
+        val ndz = dx * east.stepZ + dz * south.stepZ
+        return state.setValue(FACING, mirror.mirror(state.getValue(FACING))).setValue(partProperty, partAt(ndx, ndz))
     }
 
     /**
@@ -193,8 +217,10 @@ open class CardTableBlock(properties: BlockBehaviour.Properties) : CompatBaseEnt
         hit: BlockHitResult,
     ): Boolean {
         val color: DyeColor = Dyes.colorOf(stack) ?: return false
-        val table = level.getBlockEntity(centerOf(pos, state)) as? CardTableBlockEntity ?: return false
-        if (table.felt == color) return false
+        val center = centerOf(pos, state)
+        val table = level.getBlockEntity(center) as? CardTableBlockEntity ?: return false
+        val current = if (level.isClientSide()) Services.tableFelt(center) ?: table.felt else table.felt
+        if (current == color) return false
         if (!level.isClientSide()) {
             table.dye(color)
             if (!player.abilities.instabuild) stack.shrink(1)

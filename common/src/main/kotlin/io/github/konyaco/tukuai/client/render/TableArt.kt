@@ -19,6 +19,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.util.FormattedCharSequence
 import net.minecraft.world.item.DyeColor
+import net.minecraft.world.level.Level
 import kotlin.math.atan2
 
 /** What a card table shows in one frame: everything [TableArt] needs, taken from the table first. */
@@ -41,8 +42,13 @@ class TableLook {
 class TableArt {
     /** Each table's cards on their way to where the latest update puts them. */
     private val motions = HashMap<BlockPos, CardMotion>()
+    private var lastLevel: Level? = null
 
     fun look(table: CardTableBlockEntity, look: TableLook, partialTick: Float) {
+        if (table.level !== lastLevel) {
+            lastLevel = table.level
+            motions.clear()
+        }
         val client = ClientTables[table.blockPos]
         look.back = CardArt.back()
         look.feltColor = DyeColor.byId(client?.snapshot?.felt ?: DyeColor.GREEN.id).textureDiffuseColor

@@ -192,6 +192,16 @@ object BluffUi : GameUi {
         }
     }
 
+    override fun forget(pos: BlockPos) {
+        fuses.removeIf { it.pos == pos }
+        lastLit.remove(pos)
+    }
+
+    override fun reset() {
+        fuses.clear()
+        lastLit.clear()
+    }
+
     /** How long a lit fuse hisses before it goes off or fizzles, and how long the screen then says which. */
     const val HISS_TICKS = 30L
     const val SHOW_TICKS = 50L

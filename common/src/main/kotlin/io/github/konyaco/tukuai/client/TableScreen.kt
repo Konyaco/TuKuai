@@ -2,6 +2,7 @@ package io.github.konyaco.tukuai.client
 
 import com.mojang.blaze3d.platform.InputConstants
 import io.github.konyaco.tukuai.compat.*
+import io.github.konyaco.tukuai.content.CardTableBlock
 import io.github.konyaco.tukuai.engine.card.PlayingCard
 import io.github.konyaco.tukuai.engine.card.Rank
 import io.github.konyaco.tukuai.engine.card.Suit
@@ -940,7 +941,9 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
 
     override fun tick() {
         val player = mc.player
-        if (player == null || player.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos)) > 10.0 * 10.0) onClose()
+        val level = mc.level
+        val broken = level != null && level.isLoaded(pos) && level.getBlockState(pos).block !is CardTableBlock
+        if (player == null || broken || player.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos)) > 10.0 * 10.0) onClose()
     }
 
     /** In the middle, over the game: it waits because its players all left, and what anyone may do about it. */
