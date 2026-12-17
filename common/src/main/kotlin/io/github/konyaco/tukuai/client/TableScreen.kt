@@ -157,7 +157,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
             Popup.SETTINGS -> initSettings(t)
             Popup.LEADERBOARD -> initLeaderboard()
             Popup.STANDINGS -> initStandings(t)
-            Popup.END -> initEndPrompt()
+            Popup.END -> initEndPrompt(t)
             null -> {}
         }
     }
@@ -352,12 +352,18 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         val boardW = font.width(Component.translatable("tukuai.table.leaderboard")) + 4
         rx -= boardW
         if (which == "leaderboard") return rx + boardW / 2 to top + 4
-        rx -= 8
+        rx -= 6
         val settingsW = font.width(Component.translatable("tukuai.table.settings")) + 4
         rx -= settingsW
         if (which == "settings") return rx + settingsW / 2 to top + 4
+        if (s.you != null && s.status != TableStatus.PLAYING) {
+            rx -= 6
+            val standW = font.width(Component.translatable("tukuai.table.stand")) + 4
+            rx -= standW
+            if (which == "stand") return rx + standW / 2 to top + 4
+        }
         if (mayEnd(s)) {
-            rx -= 8
+            rx -= 6
             val endW = font.width(Component.translatable("tukuai.table.end.short")) + 4
             rx -= endW
             if (which == "end") return rx + endW / 2 to top + 4
@@ -414,21 +420,29 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         val canEdit = s.status != TableStatus.PLAYING
         val out = ArrayList<LobbySlot>()
 
-        // Header links (right-aligned): Leaderboard, Settings, optional End Match.
+        // Header links (right-aligned): Leaderboard, Settings, optional Leave Seat, optional End Match.
         var rx = left + lobbyWidth
         val boardText = Component.translatable("tukuai.table.leaderboard")
         val boardW = font.width(boardText) + 4
         rx -= boardW
         out += LobbySlot(rx, top - 2, boardW, 12, true) { openPopup(Popup.LEADERBOARD) }
 
-        rx -= 8
+        rx -= 6
         val settingsText = Component.translatable("tukuai.table.settings")
         val settingsW = font.width(settingsText) + 4
         rx -= settingsW
         out += LobbySlot(rx, top - 2, settingsW, 12, true) { openPopup(Popup.SETTINGS) }
 
+        if (s.you != null && canEdit) {
+            rx -= 6
+            val standText = Component.translatable("tukuai.table.stand")
+            val standW = font.width(standText) + 4
+            rx -= standW
+            out += LobbySlot(rx, top - 2, standW, 12, true) { send(TableOp.STAND) }
+        }
+
         if (mayEnd(s)) {
-            rx -= 8
+            rx -= 6
             val endText = Component.translatable("tukuai.table.end.short")
             val endW = font.width(endText) + 4
             rx -= endW
@@ -486,6 +500,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         val x = mx.toInt()
         val y = my.toInt()
         val hit = lobbySlots(t).firstOrNull { it.active && inBox(x, y, it.x, it.y, it.w, it.h) } ?: return false
+        ClientTables.playClick()
         hit.onClick()
         return true
     }
@@ -592,6 +607,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
             if (o.blocked) {
                 choice = c
             } else if (!o.chosen) {
+                ClientTables.playClick()
                 o.pick()
             }
         }
@@ -633,10 +649,11 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
             val hovered = noChoice && inBox(mouseX, mouseY, rx, top - 2, w, 12)
             g.text(font, label, rx + 2, top, if (hovered) hoverColor else color, false)
             if (hovered) g.fill(rx + 2, top + 9, rx + w - 2, top + 10, hoverColor)
-            rx -= 8
+            rx -= 6
         }
         drawLink(Component.translatable("tukuai.table.leaderboard"))
         drawLink(Component.translatable("tukuai.table.settings"))
+        if (s.you != null && canEdit) drawLink(Component.translatable("tukuai.table.stand"))
         if (mayEnd(s)) drawLink(Component.translatable("tukuai.table.end.short"))
 
         // Game & Rules recessed MC slots.
@@ -834,16 +851,25 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
     private fun faceX(i: Int) = menuLeft() + 8 + i * 30
     private val faceY get() = menuTop + 56
     private val menuButtonY get() = menuTop + 104
-    private val menuBottom get() = menuButtonY + 26
+    private fun menuHasStand(t: ClientTable?): Boolean = t?.snapshot?.you != null
+    private fun menuBottom(t: ClientTable?): Int = menuButtonY + if (menuHasStand(t)) 48 else 26
 
     private fun initMenu(t: ClientTable) {
-        button(Component.translatable("tukuai.table.end"), menuLeft() + 8, menuButtonY, MENU_WIDTH - 16, mayEnd(t.snapshot)) {
+        var y = menuButtonY
+        if (menuHasStand(t)) {
+            button(Component.translatable("tukuai.table.stand"), menuLeft() + 8, y, MENU_WIDTH - 16) {
+                send(TableOp.STAND)
+                openPopup(null)
+            }
+            y += 22
+        }
+        button(Component.translatable("tukuai.table.end"), menuLeft() + 8, y, MENU_WIDTH - 16, mayEnd(t.snapshot)) {
             openPopup(Popup.END)
         }.setTooltip(Tooltip.create(Component.translatable("tukuai.table.end.tip")))
     }
 
     private fun renderMenu(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
-        panelBox(g, menuLeft(), menuTop, menuRight(), menuBottom)
+        panelBox(g, menuLeft(), menuTop, menuRight(), menuBottom(table))
         g.text(font, Component.translatable("tukuai.table.card_back"), menuLeft() + 8, menuTop + 6, GRAY, false)
         for (i in 0 until CardArt.BACK_COUNT) {
             val x = backX(i)
@@ -868,6 +894,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         val my = y.toInt()
         for (i in 0 until CardArt.BACK_COUNT) {
             if (inBox(mx, my, backX(i), backY, CardArt.WIDTH / 2, CardArt.HEIGHT / 2)) {
+                ClientTables.playClick()
                 ClientConfig.cardBack = i
                 ClientConfig.save()
                 rebuildWidgets()
@@ -876,20 +903,21 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         }
         for (i in CardArt.FACE_STYLES.indices) {
             if (inBox(mx, my, faceX(i), faceY, (CardArt.WIDTH * FACE_SCALE).toInt(), (CardArt.HEIGHT * FACE_SCALE).toInt())) {
+                ClientTables.playClick()
                 ClientConfig.cardFace = i
                 ClientConfig.save()
                 rebuildWidgets()
                 return true
             }
         }
-        if (mx in menuLeft()..menuRight() && my in menuTop..menuBottom) return true
+        if (mx in menuLeft()..menuRight() && my in menuTop..menuBottom(table)) return true
         openPopup(null)
         return true
     }
 
     // The leaderboard: the best players at this game in this world.
-    private val boardWidth = 250
-    private fun boardTop() = maxOf(50, (height - boardHeight()) / 2)
+    private val boardWidth = 276
+    private fun boardTop() = maxOf(34, (height - boardHeight()) / 2)
     private fun boardHeight() = 40 + maxOf(1, table?.snapshot?.leaderboard?.size ?: 0) * 11 + 30
 
     private fun initLeaderboard() {
@@ -903,7 +931,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         val top = boardTop()
         panelBox(g, left, top, left + boardWidth, top + boardHeight())
         g.centeredText(font, Component.translatable("tukuai.table.leaderboard.title", gameName(s.gameId)), width / 2, top + 7, GOLD)
-        val cols = intArrayOf(left + 10, left + 30, left + 140, left + 178, left + boardWidth - 10)
+        val cols = intArrayOf(left + 10, left + 28, left + 166, left + 206, left + boardWidth - 10)
         val headY = top + 23
         g.text(font, Component.translatable("tukuai.table.leaderboard.player"), cols[1], headY, GRAY, false)
         rightText(g, Component.translatable("tukuai.table.leaderboard.points"), cols[2], headY, GRAY)
@@ -914,12 +942,20 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
             return
         }
         val names = s.seats.mapNotNull { (it.occupant as? Occupant.Human)?.name }.toSet()
+        val myName = mc.player?.plainTextName
         s.leaderboard.forEachIndexed { i, entry ->
             val y = top + 37 + i * 11
             val place = 1 + s.leaderboard.count { it.points > entry.points }
+            val ptsStr = Scoreboard.signed(entry.points)
+            val nameMax = (cols[2] - cols[1] - font.width(ptsStr) - 8).coerceAtLeast(36)
+            val nameColor = when {
+                entry.name == myName -> GOLD
+                entry.name in names -> YELLOW
+                else -> WHITE
+            }
             g.text(font, place.toString(), cols[0], y, Scoreboard.placeColor(place), false)
-            g.text(font, font.plainSubstrByWidth(entry.name, 110), cols[1], y, if (entry.name in names) YELLOW else WHITE, false)
-            rightText(g, Component.literal(Scoreboard.signed(entry.points)), cols[2], y, Scoreboard.pointsColor(entry.points))
+            g.text(font, font.plainSubstrByWidth(entry.name, nameMax), cols[1], y, nameColor, false)
+            rightText(g, Component.literal(ptsStr), cols[2], y, Scoreboard.pointsColor(entry.points))
             rightText(g, Component.literal(entry.games.toString()), cols[3], y, WHITE)
             val rate = if (entry.games > 0) entry.wins * 100 / entry.games else 0
             rightText(g, Component.literal("${entry.wins} ($rate%)"), cols[4], y, WHITE)
@@ -927,30 +963,32 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
     }
 
     // The final standings of a match.
-    private val standingsWidth = 220
-    private fun standingsTop(t: ClientTable) = maxOf(50, (height - standingsHeight(t)) / 2)
-    private fun standingsHeight(t: ClientTable) = 36 + t.snapshot.seats.size * 16 + 32
+    private val standingsWidth = 228
+    private fun standingsRowH(t: ClientTable) = if (t.snapshot.seats.size > 4) 13 else 16
+    private fun standingsTop(t: ClientTable) = maxOf(28, (height - standingsHeight(t)) / 2)
+    private fun standingsHeight(t: ClientTable) = 36 + t.snapshot.seats.size * standingsRowH(t) + 32
 
     private fun initStandings(t: ClientTable) {
         val left = (width - standingsWidth) / 2
         val y = standingsTop(t) + standingsHeight(t) - 26
-        readyButton(t.snapshot, left + 8, y, 100, again = true)
+        readyButton(t.snapshot, left + 8, y, 104, again = true)
         val back = if (t.snapshot.status == TableStatus.LOBBY) "tukuai.table.lobby" else "tukuai.table.close"
-        button(Component.translatable(back), left + standingsWidth - 108, y, 100) { openPopup(null) }
+        button(Component.translatable(back), left + standingsWidth - 112, y, 104) { openPopup(null) }
     }
 
     private fun renderStandings(g: GuiGraphicsExtractor, t: ClientTable) {
         val s = t.snapshot
         val left = (width - standingsWidth) / 2
         val top = standingsTop(t)
+        val rowH = standingsRowH(t)
         panelBox(g, left, top, left + standingsWidth, top + standingsHeight(t))
         g.centeredText(font, Component.translatable("tukuai.table.standings.title"), width / 2, top + 7, GOLD)
         g.centeredText(font, Component.translatable("tukuai.table.standings.games", s.rounds), width / 2, top + 19, GRAY)
         for ((i, entry) in Scoreboard.standings(t).withIndex()) {
             val (place, seat) = entry
-            val y = top + 36 + i * 16
+            val y = top + 36 + i * rowH
             val color = Scoreboard.placeColor(place)
-            if (place <= 3) g.fill(left + 8, y - 3, left + standingsWidth - 8, y + 11, (color and 0xFFFFFF) or 0x30000000)
+            if (place <= 3) g.fill(left + 8, y - 2, left + standingsWidth - 8, y + rowH - 4, (color and 0xFFFFFF) or 0x30000000)
             g.text(font, Component.translatable("tukuai.table.place", place), left + 14, y, color, true)
             val name = seatName(s.seats[seat].occupant, seat)
             g.text(font, font.plainSubstrByWidth(name.string, 110), left + 60, y, if (seat == s.you) YELLOW else WHITE, true)
@@ -961,11 +999,22 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
 
     // Stopping the match, which any one player may do for everyone: one more click to be sure.
     private val promptWidth = 240
-    private fun promptTop() = (height - PROMPT_HEIGHT) / 2 - 20
+    private fun endDetail(s: TableSnapshot): Component {
+        val detail = when {
+            s.status == TableStatus.PLAYING && s.rounds == 0 -> Component.translatable("tukuai.table.end.detail_none")
+            s.status == TableStatus.PLAYING -> Component.translatable("tukuai.table.end.detail_drop", s.rounds)
+            else -> Component.translatable("tukuai.table.end.detail", s.rounds)
+        }
+        val others = s.seats.indices.count { it != s.you && s.seats[it].occupant is Occupant.Human }
+        if (others > 0) detail.append(" ").append(Component.translatable("tukuai.table.end.for_all"))
+        return detail
+    }
+    private fun promptHeight(t: ClientTable): Int = maxOf(PROMPT_HEIGHT, 56 + font.split(endDetail(t.snapshot), promptWidth - 20).size * 10)
+    private fun promptTop(t: ClientTable) = maxOf(28, (height - promptHeight(t)) / 2 - 12)
 
-    private fun initEndPrompt() {
+    private fun initEndPrompt(t: ClientTable) {
         val left = (width - promptWidth) / 2
-        val y = promptTop() + PROMPT_HEIGHT - 26
+        val y = promptTop(t) + promptHeight(t) - 26
         button(Component.translatable("tukuai.table.end.confirm"), left + 10, y, 106) {
             send(TableOp.END)
             openPopup(null)
@@ -974,21 +1023,32 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
     }
 
     private fun renderEndPrompt(g: GuiGraphicsExtractor, t: ClientTable) {
-        val s = t.snapshot
         val left = (width - promptWidth) / 2
-        val top = promptTop()
-        panelBox(g, left, top, left + promptWidth, top + PROMPT_HEIGHT)
+        val top = promptTop(t)
+        panelBox(g, left, top, left + promptWidth, top + promptHeight(t))
         g.centeredText(font, Component.translatable("tukuai.table.end.ask"), width / 2, top + 8, YELLOW)
-        val detail = when {
-            s.status == TableStatus.PLAYING && s.rounds == 0 -> Component.translatable("tukuai.table.end.detail_none")
-            s.status == TableStatus.PLAYING -> Component.translatable("tukuai.table.end.detail_drop", s.rounds)
-            else -> Component.translatable("tukuai.table.end.detail", s.rounds)
-        }
-        val others = s.seats.indices.count { it != s.you && s.seats[it].occupant is Occupant.Human }
-        if (others > 0) detail.append(" ").append(Component.translatable("tukuai.table.end.for_all"))
-        font.split(detail, promptWidth - 20).forEachIndexed { i, line ->
+        font.split(endDetail(t.snapshot), promptWidth - 20).forEachIndexed { i, line ->
             g.centeredText(font, line, width / 2, top + 24 + i * 10, GRAY)
         }
+    }
+
+    /** Closes modal popups cleanly when the player clicks outside their panel box. */
+    private fun clickModalOutside(t: ClientTable?, mx: Double, my: Double): Boolean {
+        if (t == null || popup == null) return true
+        val x = mx.toInt()
+        val y = my.toInt()
+        val inside = when (popup) {
+            Popup.SETTINGS -> inBox(x, y, settingsLeft(), settingsTop(t), settingsWidth, settingsHeight(t))
+            Popup.LEADERBOARD -> inBox(x, y, (width - boardWidth) / 2, boardTop(), boardWidth, boardHeight())
+            Popup.STANDINGS -> inBox(x, y, (width - standingsWidth) / 2, standingsTop(t), standingsWidth, standingsHeight(t))
+            Popup.END -> inBox(x, y, (width - promptWidth) / 2, promptTop(t), promptWidth, promptHeight(t))
+            else -> true
+        }
+        if (!inside) {
+            ClientTables.playClick()
+            openPopup(null)
+        }
+        return true
     }
 
     // ---- Drawing -------------------------------------------------------------------------------
@@ -1046,7 +1106,8 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         if (super.mouseClicked(event, doubleClick)) return true
         val t = table
         if (popup == Popup.MENU) return clickMenu(event.x(), event.y())
-        if (popup != null || t?.snapshot?.paused == true) return true
+        if (popup != null) return clickModalOutside(t, event.x(), event.y())
+        if (t?.snapshot?.paused == true) return true
         if (inWorld && event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
             startTurning()
             return true
@@ -1157,6 +1218,20 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
             return true
         }
         if (t != null && !inLobby(t) && popup == null && !t.snapshot.paused && panel?.keyPressed(t, event.key()) == true) return true
+        if (t != null && !inLobby(t) && popup == null && t.snapshot.status == TableStatus.FINISHED &&
+            (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_SPACE)
+        ) {
+            val s = t.snapshot
+            if (s.matchOver) {
+                openPopup(Popup.STANDINGS)
+                return true
+            }
+            if (s.you != null && s.seats.all { it.occupant != null }) {
+                val mine = s.seats.getOrNull(s.you)?.ready == true
+                send(if (mine) TableOp.UNREADY else TableOp.START)
+                return true
+            }
+        }
         if (event.key() == InputConstants.KEY_TAB) {
             stopTurning()
             ClientConfig.immersive = !ClientConfig.immersive

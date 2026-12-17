@@ -29,6 +29,7 @@ object Scoreboard {
         val watching = table.watchingLine()?.let { font.split(it, WIDTH - 8) }.orEmpty()
         val lines = 1 + s.seats.size + (if (s.paused) 1 else 0) + watching.size
         val bottom = TOP + 4 + lines * LINE
+        g.fill(LEFT - 1, TOP - 1, LEFT + WIDTH + 1, bottom + 1, 0xCC000000.toInt())
         g.fill(LEFT, TOP, LEFT + WIDTH, bottom, BACKGROUND)
         g.fill(LEFT, TOP, LEFT + WIDTH, TOP + 1, EDGE)
         val x = LEFT + 4
@@ -36,6 +37,7 @@ object Scoreboard {
         g.text(font, roundLine(table), x, y, if (s.matchOver) TableScreen.YELLOW else TableScreen.WHITE, false)
         y += LINE
         val finished = s.status != TableStatus.PLAYING
+        val actor = if (!finished) table.ui?.turnSeat(table) else null
         s.seats.forEachIndexed { seat, info ->
             val points = s.tally.getOrElse(seat) { 0 }
             val text = signed(points)
@@ -44,6 +46,9 @@ object Scoreboard {
             if (finished && info.ready && seat in voters && voters.size > 1) {
                 g.text(font, "✔", x, y, TableScreen.GREEN, false)
                 nameX += 8
+            } else if (actor == seat) {
+                g.text(font, "▸", x, y, TableScreen.GOLD, false)
+                nameX += 6
             }
             val color = if (seat == s.you) TableScreen.YELLOW else TableScreen.WHITE
             val name = font.plainSubstrByWidth(TableScreen.seatName(info.occupant, seat).string, pointsX - nameX - 3)
@@ -97,6 +102,6 @@ object Scoreboard {
         else -> TableScreen.GRAY
     }
 
-    private const val BACKGROUND = 0xA0101418.toInt()
+    private const val BACKGROUND = 0xCC181410.toInt()
     private const val EDGE = 0xFFC9A44A.toInt()
 }

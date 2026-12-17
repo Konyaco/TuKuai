@@ -99,7 +99,11 @@ object ClientTables {
         val previous = tables.put(table.pos, table)
         table.ui?.onUpdate(previous?.takeIf { it.snapshot.gameId == snapshot.gameId }, table)
         val screen = Minecraft.getInstance().currentScreen
-        if (screen is TableScreen && screen.pos == table.pos) screen.onTableChanged(table) else remindTurn(previous, table)
+        if (screen is TableScreen && screen.pos == table.pos) {
+            screen.onTableChanged(table)
+        } else if (screen !is RulesScreen) {
+            remindTurn(previous, table)
+        }
     }
 
     /**
@@ -114,20 +118,26 @@ object ClientTables {
         val mc = Minecraft.getInstance()
         mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.4f))
         mc.player?.sendOverlayMessage(Component.translatable("tukuai.table.your_turn"))
-        reminded = true
+        remindedAt = ticks
     }
 
-    /** Set while the line over the hotbar may still say it is the player's turn. */
-    private var reminded = false
+    /** Tick when the "your turn" actionbar line was shown, or -1 if already cleared. */
+    private var remindedAt = -1L
 
     /** Clears the reminder once the player is back at the table, so it does not linger over their cards. */
     fun forgetReminder() {
-        if (!reminded) return
-        reminded = false
-        Minecraft.getInstance().player?.sendOverlayMessage(Component.empty())
+        if (remindedAt < 0) return
+        val fresh = ticks - remindedAt < 80L
+        remindedAt = -1L
+        if (fresh) Minecraft.getInstance().player?.sendOverlayMessage(Component.empty())
     }
 
-    private fun ClientTable.isTurnOf(seat: Int) = snapshot.status == TableStatus.PLAYING && ui?.turnSeat(this) == seat
+    private fun ClientTable.isTurnOf(seat: Int) = snapshot.status == TableStatus.PLAYING && ui?.isActing(this, seat) == true
+
+    /** Plays the crisp standard Minecraft UI click sound for custom interactive slots and links. */
+    fun playClick(pitch: Float = 1.0f) {
+        Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, pitch))
+    }
 
     /**
      * Tables belong to the level they were sent in, so a new level (joining a server,

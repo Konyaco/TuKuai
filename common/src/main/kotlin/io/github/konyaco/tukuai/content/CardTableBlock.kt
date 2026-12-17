@@ -118,8 +118,12 @@ open class CardTableBlock(properties: BlockBehaviour.Properties) : CompatBaseEnt
         for (part in 0 until parts) {
             val pos = posOf(center, part)
             if (pos == context.clickedPos) continue
-            if (level.isOutsideBuildHeight(pos) || !level.worldBorder.isWithinBounds(pos)) return null
-            if (!level.getBlockState(pos).canBeReplaced(context)) return null
+            if (level.isOutsideBuildHeight(pos) || !level.worldBorder.isWithinBounds(pos) || !level.getBlockState(pos).canBeReplaced(context)) {
+                if (!level.isClientSide()) {
+                    context.player?.sendOverlayMessage(net.minecraft.network.chat.Component.translatable("tukuai.table.no_room", width))
+                }
+                return null
+            }
         }
         return defaultBlockState().setValue(FACING, facing).setValue(partProperty, partAt(facing.stepX * radius, facing.stepZ * radius))
     }
@@ -198,6 +202,7 @@ open class CardTableBlock(properties: BlockBehaviour.Properties) : CompatBaseEnt
         }
 
     override fun useWithoutItem(state: BlockState, level: Level, pos: BlockPos, player: Player, hit: BlockHitResult): InteractionResult {
+        if (player.isSecondaryUseActive) return InteractionResult.PASS
         val center = centerOf(pos, state)
         if (level.isClientSide()) {
             Services.openTable(center)
@@ -220,7 +225,7 @@ open class CardTableBlock(properties: BlockBehaviour.Properties) : CompatBaseEnt
         val center = centerOf(pos, state)
         val table = level.getBlockEntity(center) as? CardTableBlockEntity ?: return false
         val current = if (level.isClientSide()) Services.tableFelt(center) ?: table.felt else table.felt
-        if (current == color) return false
+        if (current == color) return true
         if (!level.isClientSide()) {
             table.dye(color)
             if (!player.abilities.instabuild) stack.shrink(1)

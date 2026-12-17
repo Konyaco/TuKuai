@@ -31,6 +31,9 @@ interface GameUi {
     /** The seat whose turn it is, lit up on the display; null when nobody is to act. */
     fun turnSeat(table: ClientTable): Int? = null
 
+    /** Whether [seat] currently needs to act (covers simultaneous phases such as swap/claim/tribute). */
+    fun isActing(table: ClientTable, seat: Int): Boolean = turnSeat(table) == seat
+
     /** Called when an update for a table arrives, to play sounds for what just happened at it. */
     fun onUpdate(previous: ClientTable?, table: ClientTable) {}
 

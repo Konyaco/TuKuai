@@ -227,7 +227,7 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
     fun dye(color: DyeColor) {
         felt = color
         changed()
-        level?.playSound(null, worldPosition, SoundEvents.WOOD_PLACE, SoundSource.BLOCKS, 1f, 1f)
+        level?.playSound(null, worldPosition, SoundEvents.WOOL_PLACE, SoundSource.BLOCKS, 1f, 1f)
     }
 
     private fun resizeSeats(count: Int) {
@@ -386,13 +386,18 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
             nearestSeat(player, seats.indices.filter { seats[it] is Occupant.Human })?.let { takeOver(level, player, it) }
             return
         }
-        if (!idle) return
+        if (!idle) {
+            player.sendOverlayMessage(Component.translatable("tukuai.table.in_progress"))
+            return
+        }
         val anyFree = seats.any { it == null }
         val free = (0 until placeTotal()).filter { place -> seatAt(place)?.let { seats[it] == null } ?: anyFree }
         val target = free.minByOrNull { standPosition(spotAt(it)).distanceToSqr(player.position()) }
             ?: (0 until placeTotal()).filter { place -> seatAt(place)?.let { mayTake(player, it) } == true }
                 .minByOrNull { standPosition(spotAt(it)).distanceToSqr(player.position()) }
-        target?.let { sitAtPlace(level, player, it) }
+        if (target == null || !sitAtPlace(level, player, target)) {
+            player.sendOverlayMessage(Component.translatable("tukuai.table.full"))
+        }
     }
 
     private fun nearestSeat(player: ServerPlayer, among: List<Seat>): Seat? =
@@ -545,7 +550,11 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
         val entity = SeatEntity(TuKuaiContent.SEAT, level)
         entity.table = worldPosition
         placeSeat(entity, seat)
-        if (level.addFreshEntity(entity) && !player.startRiding(entity)) entity.discard()
+        if (level.addFreshEntity(entity) && player.startRiding(entity)) {
+            player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3(center.x, worldPosition.y + LOOK_HEIGHT, center.z))
+        } else {
+            entity.discard()
+        }
     }
 
     /** Moves [player] to stand at [spot] facing the middle of the table, unless something is in the way there. */
@@ -554,8 +563,8 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
         val box = player.boundingBox.move(target.subtract(player.position()))
         if (player.position().distanceToSqr(target) > 0.01 && level.noCollision(player, box)) {
             player.teleportTo(target.x, target.y, target.z)
+            player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3(center.x, worldPosition.y + LOOK_HEIGHT, center.z))
         }
-        player.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3(center.x, worldPosition.y + LOOK_HEIGHT, center.z))
     }
 
     private fun placeSeat(entity: SeatEntity, seat: Seat) {
@@ -875,7 +884,11 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
                         }
                     } else if (turnSeconds > 0 && turnTicks >= turnSeconds * 20) {
                         timeouts[seat]++
-                        if (timeouts[seat] >= TIMEOUTS_BEFORE_AUTO) auto[seat] = true
+                        if (timeouts[seat] >= TIMEOUTS_BEFORE_AUTO && !auto[seat]) {
+                            auto[seat] = true
+                            level.server.playerList.getPlayer(occupant.uuid)
+                                ?.sendOverlayMessage(Component.translatable("tukuai.table.auto_started"))
+                        }
                         m.playBot(seat, STAND_IN)
                         afterStep(level, m)
                     }
@@ -1150,7 +1163,7 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
         const val LOOK_HEIGHT = 0.9
 
         /** Players farther than this cannot change the table. */
-        const val REACH = 8.0
+        const val REACH = 10.0
 
         /** A seated player farther than this counts as away, and the computer plays for them. */
         const val PRESENCE_RANGE = 12.0

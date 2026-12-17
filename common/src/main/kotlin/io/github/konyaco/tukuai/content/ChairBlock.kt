@@ -64,6 +64,7 @@ class ChairBlock(properties: BlockBehaviour.Properties) : CompatBlock(properties
         SHAPES.getValue(state.getValue(FACING))
 
     override fun useWithoutItem(state: BlockState, level: Level, pos: BlockPos, player: Player, hit: BlockHitResult): InteractionResult {
+        if (player.isSecondaryUseActive) return InteractionResult.PASS
         val table = tableNextTo(level, pos)
         if (level.isClientSide()) {
             if (table != null) Services.openTable(table.first.blockPos)
@@ -85,7 +86,7 @@ class ChairBlock(properties: BlockBehaviour.Properties) : CompatBlock(properties
         hit: BlockHitResult,
     ): Boolean {
         val color = Dyes.colorOf(stack) ?: return false
-        if (state.getValue(COLOR) == color) return false
+        if (state.getValue(COLOR) == color) return true
         if (!level.isClientSide()) {
             level.setBlock(pos, state.setValue(COLOR, color), UPDATE_ALL)
             level.playSound(null, pos, SoundEvents.WOOL_PLACE, SoundSource.BLOCKS, 1f, 1f)
@@ -99,7 +100,10 @@ class ChairBlock(properties: BlockBehaviour.Properties) : CompatBlock(properties
         val vehicle = player.vehicle
         if (vehicle is SeatEntity && vehicle.blockPosition() == pos) return
         val taken = level.getEntitiesOfClass(SeatEntity::class.java, AABB(pos)) { it.passengers.isNotEmpty() }
-        if (taken.isNotEmpty()) return
+        if (taken.isNotEmpty()) {
+            player.sendOverlayMessage(net.minecraft.network.chat.Component.translatable("tukuai.chair.occupied"))
+            return
+        }
         if (player.isPassenger) player.stopRiding()
         val seat = SeatEntity(TuKuaiContent.SEAT, level)
         seat.setPos(pos.x + 0.5, pos.y + SEAT_HEIGHT - SeatEntity.HEIGHT, pos.z + 0.5)
