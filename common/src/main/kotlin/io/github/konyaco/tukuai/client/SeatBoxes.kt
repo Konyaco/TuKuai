@@ -22,7 +22,7 @@ object SeatBoxes {
             }
             return listOf(right to 76, across to 4, 8 to 76)[place]
         }
-        val slots = listOf(right to 124, right to 76, width / 2 + 6 to 4, width / 2 - 6 - box to 4, 8 to 76, 8 to 124, right to 28)
+        val slots = listOf(right to 146, right to 98, width / 2 + 6 to 4, width / 2 - 6 - box to 4, 8 to 98, 8 to 146, right to 50)
         val used = when (players - 1) {
             4 -> listOf(0, 1, 4, 5)
             5 -> listOf(0, 1, 2, 4, 5)

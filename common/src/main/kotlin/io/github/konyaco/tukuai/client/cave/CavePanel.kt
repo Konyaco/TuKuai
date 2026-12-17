@@ -1,5 +1,6 @@
 package io.github.konyaco.tukuai.client.cave
 
+import com.mojang.blaze3d.platform.InputConstants
 import io.github.konyaco.tukuai.client.CardArt
 import io.github.konyaco.tukuai.client.ClientTable
 import io.github.konyaco.tukuai.client.GamePanel
@@ -20,6 +21,7 @@ import io.github.konyaco.tukuai.engine.core.Seat
 import io.github.konyaco.tukuai.table.TableOp
 import io.github.konyaco.tukuai.table.TableStatus
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvents
@@ -62,8 +64,27 @@ class CavePanel(private val screen: PanelHost) : GamePanel {
         val w = 96
         val gap = 8
         val x = (width - (2 * w + gap)) / 2
+        val me = table.snapshot.you ?: 0
         screen.button(Component.translatable("tukuai.cave.deeper"), x, buttonY(), w) { send(CaveAction.Deeper) }
+            .setTooltip(Tooltip.create(Component.translatable("tukuai.tip.cave_deeper", CaveUi.percent(view.danger()))))
         screen.button(Component.translatable("tukuai.cave.back"), x + w + gap, buttonY(), w) { send(CaveAction.Back) }
+            .setTooltip(Tooltip.create(Component.translatable("tukuai.tip.cave_back", view.pack.getOrElse(me) { 0 })))
+    }
+
+    override fun keyPressed(table: ClientTable, key: Int): Boolean {
+        val view = table.view as? CaveView ?: return false
+        if (!myTurn(table, view)) return false
+        return when (key) {
+            InputConstants.KEY_SPACE, InputConstants.KEY_RETURN, InputConstants.KEY_D, InputConstants.KEY_1 -> {
+                send(CaveAction.Deeper)
+                true
+            }
+            InputConstants.KEY_B, InputConstants.KEY_2 -> {
+                send(CaveAction.Back)
+                true
+            }
+            else -> false
+        }
     }
 
     // ---- Drawing -------------------------------------------------------------------------------
@@ -72,10 +93,11 @@ class CavePanel(private val screen: PanelHost) : GamePanel {
         val view = table.view as? CaveView ?: return
         val me = table.snapshot.you ?: 0
         PanelText.title(g, table, screen.interactive, width)
+        val boxW = if (screen.inWorld) 76 else BOX
         for (seat in 0 until view.players) {
             if (seat == me) continue
-            val (x, y) = SeatBoxes.of(view.players, me, seat, width, BOX)
-            renderOpponent(g, table, view, seat, x, y)
+            val (x, y) = SeatBoxes.of(view.players, me, seat, width, boxW)
+            renderOpponent(g, table, view, seat, x, y, boxW)
         }
         if (view.finished) {
             renderResult(g, table, view)
@@ -86,11 +108,11 @@ class CavePanel(private val screen: PanelHost) : GamePanel {
     }
 
     /** A player's name, their chest and what they carry, and whether they are in the cave and have chosen. */
-    private fun renderOpponent(g: GuiGraphicsExtractor, table: ClientTable, view: CaveView, seat: Seat, x: Int, y: Int) {
+    private fun renderOpponent(g: GuiGraphicsExtractor, table: ClientTable, view: CaveView, seat: Seat, x: Int, y: Int, boxW: Int) {
         val playing = table.snapshot.status == TableStatus.PLAYING
         val choosing = playing && seat in view.deciding
-        g.fill(x - 2, y - 2, x + BOX + 2, y + 36, if (choosing) 0x90806020.toInt() else 0x70000000)
-        g.text(font, font.plainSubstrByWidth(PanelText.seatLabel(table, seat).string, BOX), x, y + 1, TableScreen.WHITE, true)
+        PanelText.hudBox(g, x - 2, y - 2, x + boxW + 2, y + 36, choosing)
+        g.text(font, font.plainSubstrByWidth(PanelText.seatLabel(table, seat).string, boxW), x, y + 1, TableScreen.WHITE, true)
         renderCounts(g, view, seat, x, y + 12)
         if (view.finished) return
         val status = when {
@@ -103,8 +125,8 @@ class CavePanel(private val screen: PanelHost) : GamePanel {
             view.decided[seat] -> TableScreen.GRAY
             else -> TableScreen.YELLOW
         }
-        g.text(font, font.plainSubstrByWidth(status.string, BOX - 24), x, y + 24, color, true)
-        if (choosing) PanelText.timer(g, table, x + BOX, y + 24, alignRight = true)
+        g.text(font, font.plainSubstrByWidth(status.string, boxW - 24), x, y + 24, color, true)
+        if (choosing) PanelText.timer(g, table, x + boxW, y + 24, alignRight = true)
     }
 
     /** The chest and its emeralds, then the emeralds carried in the cave, as pictures with numbers. */
@@ -247,7 +269,7 @@ class CavePanel(private val screen: PanelHost) : GamePanel {
         val w = 212
         val x = width / 2 - w / 2
         val top = resultTop()
-        g.fill(x, top, x + w, top + resultHeight(view), 0xE0101010.toInt())
+        PanelText.resultBox(g, x, top, x + w, top + resultHeight(view))
         val me = table.snapshot.you
         val result = CaveScoring.result(view.chest)
         val color = if (me == null) TableScreen.WHITE else if (me in result.winners) TableScreen.GREEN else TableScreen.RED

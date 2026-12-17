@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import io.github.konyaco.tukuai.client.CardArt
 import io.github.konyaco.tukuai.client.ClientConfig
 import io.github.konyaco.tukuai.client.ClientTable
+import io.github.konyaco.tukuai.client.ClientTables
 import io.github.konyaco.tukuai.client.GamePanel
 import io.github.konyaco.tukuai.client.PanelHost
 import io.github.konyaco.tukuai.client.PanelText
@@ -27,6 +28,7 @@ import io.github.konyaco.tukuai.engine.doudizhu.bot.DdzBot
 import io.github.konyaco.tukuai.table.TableOp
 import io.github.konyaco.tukuai.table.TableStatus
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvents
@@ -78,42 +80,48 @@ class DdzPanel(private val screen: PanelHost) : GamePanel {
 
     private fun addTurnButtons(view: DdzView) {
         val y = buttonY()
-        val buttons = ArrayList<Triple<Component, Boolean, () -> Unit>>()
+        data class Btn(val label: Component, val active: Boolean, val tip: Component? = null, val action: () -> Unit)
+        val buttons = ArrayList<Btn>()
         when (view.phase) {
             DdzPhase.BIDDING -> when (view.rules.bidding) {
                 BiddingMode.SCORE -> for (points in 0..3) {
                     val label = if (points == 0) Component.translatable("tukuai.ddz.no_bid") else Component.translatable("tukuai.ddz.bid", points)
-                    buttons += Triple(label, points in view.allowedBids) { send(DdzAction.Bid(points)) }
+                    val ok = points in view.allowedBids
+                    val tip = if (!ok) Component.translatable("tukuai.tip.bid_higher") else null
+                    buttons += Btn(label, ok, tip) { send(DdzAction.Bid(points)) }
                 }
                 BiddingMode.ROB -> {
                     val robbing = view.robbing
-                    buttons += Triple(Component.translatable(if (robbing) "tukuai.ddz.no_rob" else "tukuai.ddz.no_call"), true) { send(DdzAction.Call(false)) }
-                    buttons += Triple(Component.translatable(if (robbing) "tukuai.ddz.rob" else "tukuai.ddz.call"), true) { send(DdzAction.Call(true)) }
+                    buttons += Btn(Component.translatable(if (robbing) "tukuai.ddz.no_rob" else "tukuai.ddz.no_call"), true) { send(DdzAction.Call(false)) }
+                    buttons += Btn(Component.translatable(if (robbing) "tukuai.ddz.rob" else "tukuai.ddz.call"), true) { send(DdzAction.Call(true)) }
                 }
             }
             DdzPhase.DOUBLING -> {
-                buttons += Triple(Component.translatable("tukuai.ddz.no_double"), true) { send(DdzAction.Double(false)) }
-                buttons += Triple(Component.translatable("tukuai.ddz.double"), true) { send(DdzAction.Double(true)) }
+                buttons += Btn(Component.translatable("tukuai.ddz.no_double"), true) { send(DdzAction.Double(false)) }
+                buttons += Btn(Component.translatable("tukuai.ddz.double"), true) { send(DdzAction.Double(true)) }
             }
             DdzPhase.PLAYING -> {
                 val toBeat = view.toBeat
-                buttons += Triple(Component.translatable("tukuai.ddz.pass"), toBeat != null) { send(DdzAction.Pass) }
-                buttons += Triple(Component.translatable("tukuai.ddz.hint"), true) { hint(view) }
+                val passTip = if (toBeat == null) Component.translatable("tukuai.tip.cant_pass") else Component.translatable("tukuai.tip.pass_key")
+                buttons += Btn(Component.translatable("tukuai.ddz.pass"), toBeat != null, passTip) { send(DdzAction.Pass) }
+                buttons += Btn(Component.translatable("tukuai.ddz.hint"), true, Component.translatable("tukuai.tip.hint")) { hint(view) }
                 val valid = selected.isNotEmpty() && Patterns.readingFor(selected, toBeat, view.rules) != null
-                buttons += Triple(Component.translatable("tukuai.ddz.play"), valid) { send(DdzAction.PlayCards(selected.toList())) }
+                val playTip = if (!valid) Component.translatable("tukuai.tip.need_cards") else Component.translatable("tukuai.tip.play_key")
+                buttons += Btn(Component.translatable("tukuai.ddz.play"), valid, playTip) { send(DdzAction.PlayCards(selected.toList())) }
             }
             DdzPhase.FINISHED -> {}
         }
         val w = 56
         val gap = 6
         var x = (width - (buttons.size * w + (buttons.size - 1) * gap)) / 2
-        for ((label, active, action) in buttons) {
-            screen.button(label, x, y, w, active) { action() }
+        for (b in buttons) {
+            val btn = screen.button(b.label, x, y, w, b.active) { b.action() }
+            b.tip?.let { btn.setTooltip(Tooltip.create(it)) }
             x += w + gap
         }
     }
 
-    /** Picks cards for the player: first what the computer would play, then every other legal play in turn. */
+    /** Picks cards for the player: first what the computer would play, then every other legal play in turn. Never auto-passes. */
     private fun hint(view: DdzView) {
         val found = picker.hint {
             val options = Patterns.options(view.hand, view.toBeat, view.rules)
@@ -122,7 +130,10 @@ class DdzPanel(private val screen: PanelHost) : GamePanel {
             val suggestion = (DdzBot(BotLevel.NORMAL, 0).act(view) as? DdzAction.PlayCards)?.cards
             listOfNotNull(suggestion) + options
         }
-        if (!found) send(DdzAction.Pass)
+        if (!found) {
+            picker.clear()
+            ClientTables.playClick(0.7f)
+        }
     }
 
     // ---- Input ---------------------------------------------------------------------------------
@@ -157,21 +168,55 @@ class DdzPanel(private val screen: PanelHost) : GamePanel {
     override fun keyPressed(table: ClientTable, key: Int): Boolean {
         if (!screen.interactive) return false
         val view = table.view as? DdzView ?: return false
-        if (!view.isMyTurn || view.phase != DdzPhase.PLAYING || table.snapshot.status != TableStatus.PLAYING) return false
-        return when (key) {
-            InputConstants.KEY_SPACE, InputConstants.KEY_RETURN -> {
-                if (selected.isNotEmpty() && Patterns.readingFor(selected, view.toBeat, view.rules) != null) {
-                    send(DdzAction.PlayCards(selected.toList()))
-                } else if (selected.isEmpty() && view.toBeat != null) {
-                    send(DdzAction.Pass)
+        if (key == InputConstants.KEY_ESCAPE) return picker.clear()
+        if (!view.isMyTurn || table.snapshot.status != TableStatus.PLAYING) return false
+        when (view.phase) {
+            DdzPhase.BIDDING -> when (view.rules.bidding) {
+                BiddingMode.SCORE -> {
+                    val pts = when (key) {
+                        InputConstants.KEY_0, InputConstants.KEY_N -> 0
+                        InputConstants.KEY_1 -> 1
+                        InputConstants.KEY_2 -> 2
+                        InputConstants.KEY_3 -> 3
+                        else -> -1
+                    }
+                    if (pts in view.allowedBids) {
+                        send(DdzAction.Bid(pts))
+                        return true
+                    }
+                    return false
                 }
-                true
+                BiddingMode.ROB -> return when (key) {
+                    InputConstants.KEY_N, InputConstants.KEY_0, InputConstants.KEY_1 -> { send(DdzAction.Call(false)); true }
+                    InputConstants.KEY_Y, InputConstants.KEY_2, InputConstants.KEY_SPACE, InputConstants.KEY_RETURN -> { send(DdzAction.Call(true)); true }
+                    else -> false
+                }
             }
-            InputConstants.KEY_H -> {
-                hint(view)
-                true
+            DdzPhase.DOUBLING -> return when (key) {
+                InputConstants.KEY_N, InputConstants.KEY_0, InputConstants.KEY_1 -> { send(DdzAction.Double(false)); true }
+                InputConstants.KEY_Y, InputConstants.KEY_2 -> { send(DdzAction.Double(true)); true }
+                else -> false
             }
-            else -> false
+            DdzPhase.PLAYING -> return when (key) {
+                InputConstants.KEY_SPACE, InputConstants.KEY_RETURN -> {
+                    if (selected.isNotEmpty() && Patterns.readingFor(selected, view.toBeat, view.rules) != null) {
+                        send(DdzAction.PlayCards(selected.toList()))
+                    } else if (selected.isEmpty() && view.toBeat != null) {
+                        send(DdzAction.Pass)
+                    }
+                    true
+                }
+                InputConstants.KEY_P -> {
+                    if (view.toBeat != null) send(DdzAction.Pass)
+                    true
+                }
+                InputConstants.KEY_H -> {
+                    hint(view)
+                    true
+                }
+                else -> false
+            }
+            DdzPhase.FINISHED -> return false
         }
     }
 
@@ -227,7 +272,7 @@ class DdzPanel(private val screen: PanelHost) : GamePanel {
             Patterns.classify(selected, view.rules).isNotEmpty() -> Component.translatable("tukuai.play.too_small")
             else -> Component.translatable("tukuai.play.no_pattern")
         }
-        PanelText.picked(g, text, pattern != null, width / 2 + 98, buttonY() + 6)
+        PanelText.picked(g, text, pattern != null, width / 2 + 98, buttonY() + 6, width)
     }
 
     private var nothingOf: Any? = null
@@ -284,7 +329,7 @@ class DdzPanel(private val screen: PanelHost) : GamePanel {
         // Four players leave less room up and down, so the boxes are only as tall as the name and the count.
         val boxH = if (four) SHORT_BOX_H else 54
         val acting = view.turn == seat && table.snapshot.status == TableStatus.PLAYING
-        g.fill(x - 2, y - 2, x + boxW + 2, y + boxH, if (acting) 0x90806020.toInt() else 0x70000000)
+        PanelText.hudBox(g, x - 2, y - 2, x + boxW + 2, y + boxH, acting)
         if (view.landlord != null) CardArt.drawHat(g, view.isLandlord(seat), x, y)
         val nameX = if (view.landlord != null) x + 18 else x
         g.text(font, font.plainSubstrByWidth(PanelText.seatLabel(table, seat).string, boxW - (nameX - x)), nameX, y + 4, TableScreen.WHITE, true)
@@ -293,7 +338,7 @@ class DdzPanel(private val screen: PanelHost) : GamePanel {
         g.text(font, Component.literal("× ${view.handCounts[seat]}"), x + 20, y + 26, TableScreen.YELLOW, true)
         if (view.doubles.getOrNull(seat) == true) {
             if (compact && !four) g.text(font, Component.translatable("tukuai.ddz.doubled"), x, y + 42, TableScreen.RED, true)
-            else g.text(font, Component.translatable("tukuai.ddz.doubled"), x + 56, y + 26, TableScreen.RED, true)
+            else if (!(four && acting && boxW < 85)) g.text(font, Component.translatable("tukuai.ddz.doubled"), x + 46, y + 26, TableScreen.RED, true)
         }
         if (acting) PanelText.timer(g, table, x + boxW - 4, if (four) y + 26 else y + 42, alignRight = true)
 
@@ -341,11 +386,13 @@ class DdzPanel(private val screen: PanelHost) : GamePanel {
         val x = 8
         // A watcher who sees every hand watches from seat 0; one who does not just watches.
         val seen = table.snapshot.you != null || view.revealedHands.isNotEmpty()
-        if (view.landlord != null && seen) CardArt.drawHat(g, view.isLandlord(me), x, y - 4)
+        val hasHat = view.landlord != null && seen
+        if (hasHat) CardArt.drawHat(g, view.isLandlord(me), x, y - 4)
+        val textX = if (hasHat) x + 20 else x
         val label = if (!seen) Component.translatable("tukuai.table.watching") else PanelText.seatLabel(table, me)
-        g.text(font, label, x + 20, y, TableScreen.WHITE, true)
+        g.text(font, label, textX, y, TableScreen.WHITE, true)
         if (view.turn == me && table.snapshot.status == TableStatus.PLAYING && seen) {
-            PanelText.timer(g, table, x + 20, y + 12, alignRight = false)
+            PanelText.timer(g, table, textX, y + 12, alignRight = false)
         }
     }
 
@@ -363,7 +410,7 @@ class DdzPanel(private val screen: PanelHost) : GamePanel {
         val w = 210
         val x = width / 2 - w / 2
         val top = RESULT_TOP
-        g.fill(x, top, x + w, top + resultHeight(view), 0xE0101010.toInt())
+        PanelText.resultBox(g, x, top, x + w, top + resultHeight(view))
         val me = table.snapshot.you
         val iWon = me != null && settlement.scores.getOrElse(me) { 0 } > 0
         val title = Component.translatable(if (settlement.landlordWon) "tukuai.ddz.landlord_won" else "tukuai.ddz.farmers_won")

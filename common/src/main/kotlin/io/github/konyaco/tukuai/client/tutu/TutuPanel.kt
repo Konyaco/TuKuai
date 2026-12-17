@@ -3,6 +3,7 @@ package io.github.konyaco.tukuai.client.tutu
 import com.mojang.blaze3d.platform.InputConstants
 import io.github.konyaco.tukuai.client.CardArt
 import io.github.konyaco.tukuai.client.ClientTable
+import io.github.konyaco.tukuai.client.ClientTables
 import io.github.konyaco.tukuai.client.GamePanel
 import io.github.konyaco.tukuai.client.PanelHost
 import io.github.konyaco.tukuai.client.PanelText
@@ -25,6 +26,7 @@ import io.github.konyaco.tukuai.table.Occupant
 import io.github.konyaco.tukuai.table.TableOp
 import io.github.konyaco.tukuai.table.TableStatus
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvents
@@ -94,19 +96,27 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
     private fun addTurnButtons(view: TutuView) {
         val y = buttonY()
         val wild = choosing
-        val buttons = ArrayList<Triple<Component, Boolean, () -> Unit>>()
+        val buttons = ArrayList<Triple<Component, Component?, () -> Unit>>()
         if (wild != null) {
-            for (color in TutuColor.entries) buttons += Triple(TutuUi.colorName(color), true) { play(wild, color) }
+            TutuColor.entries.forEachIndexed { idx, color ->
+                val label = TutuUi.colorName(color).copy().withColor(TutuUi.COLORS.getValue(color))
+                buttons += Triple(label, Component.translatable("tukuai.uno.pick_color_key", idx + 1)) { play(wild, color) }
+            }
+            buttons += Triple(Component.translatable("tukuai.table.cancel"), Component.translatable("tukuai.tip.esc_cancel")) {
+                choosing = null
+                screen.refresh()
+            }
         } else if (view.drawn != null) {
-            buttons += Triple(Component.translatable("tukuai.uno.keep"), true) { send(TutuAction.Pass) }
+            buttons += Triple(Component.translatable("tukuai.uno.keep"), Component.translatable("tukuai.uno.tip.keep")) { send(TutuAction.Pass) }
         } else {
-            buttons += Triple(Component.translatable("tukuai.uno.draw"), true) { send(TutuAction.Draw) }
+            buttons += Triple(Component.translatable("tukuai.uno.draw"), Component.translatable("tukuai.uno.tip.draw")) { send(TutuAction.Draw) }
         }
-        val w = 60
-        val gap = 6
+        val gap = 4
+        val w = if (buttons.size >= 5) minOf(56, (width - 24 - gap * (buttons.size - 1)) / buttons.size) else 60
         var x = (width - (buttons.size * w + (buttons.size - 1) * gap)) / 2
-        for ((label, active, action) in buttons) {
-            screen.button(label, x, y, w, active) { action() }
+        for ((label, tip, action) in buttons) {
+            val b = screen.button(label, x, y, w, true) { action() }
+            tip?.let { b.setTooltip(Tooltip.create(it)) }
             x += w + gap
         }
     }
@@ -119,9 +129,11 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
         if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
             if (choosing == null) return false
             choosing = null
+            ClientTables.playClick(0.9f)
             screen.refresh()
             return true
         }
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) return false
         pick(table, view, cardAt(view, x, y) ?: return false)
         return true
     }
@@ -142,7 +154,8 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
     private fun pick(table: ClientTable, view: TutuView, card: TutuCard) {
         if (!view.playable(card) || table.snapshot.status != TableStatus.PLAYING) return
         if (card.face.kind.namesColor) {
-            choosing = card
+            ClientTables.playClick(1.2f)
+            choosing = if (choosing == card) null else card
             screen.refresh()
         } else {
             play(card)
@@ -170,13 +183,29 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
         if (!screen.interactive) return false
         val view = table.view as? TutuView ?: return false
         if (!view.isMyTurn || table.snapshot.status != TableStatus.PLAYING) return false
+        val wild = choosing
+        if (wild != null) {
+            when (key) {
+                InputConstants.KEY_ESCAPE -> {
+                    choosing = null
+                    ClientTables.playClick(0.9f)
+                    screen.refresh()
+                    return true
+                }
+                InputConstants.KEY_1, InputConstants.KEY_2, InputConstants.KEY_3, InputConstants.KEY_4 -> {
+                    TutuColor.entries.getOrNull(key - InputConstants.KEY_1)?.let { play(wild, it) }
+                    return true
+                }
+            }
+            return false
+        }
         return when (key) {
             InputConstants.KEY_D -> {
-                if (view.drawn == null && choosing == null) send(TutuAction.Draw)
+                if (view.drawn == null) send(TutuAction.Draw)
                 true
             }
             InputConstants.KEY_SPACE, InputConstants.KEY_RETURN -> {
-                if (view.drawn != null && choosing == null) send(TutuAction.Pass)
+                if (view.drawn != null) send(TutuAction.Pass)
                 true
             }
             else -> false
@@ -238,15 +267,17 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
     }
 
     private fun renderOpponent(g: GuiGraphicsExtractor, table: ClientTable, view: TutuView, seat: Seat, recent: TutuEvent?, place: Place) {
-        val boxW = 96
+        val compact = screen.inWorld
+        val boxW = if (compact) 74 else 96
+        val margin = if (compact) 4 else 8
         val x = when (place) {
-            Place.LEFT -> 8
+            Place.LEFT -> margin
             Place.TOP -> width / 2 - boxW / 2
-            Place.RIGHT -> width - 8 - boxW
+            Place.RIGHT -> width - margin - boxW
         }
         val y = if (place == Place.TOP) 30 else 74
         val acting = view.turn == seat && table.snapshot.status == TableStatus.PLAYING
-        g.fill(x - 2, y - 2, x + boxW + 2, y + 40, if (acting) 0x90806020.toInt() else 0x70000000)
+        PanelText.hudBox(g, x - 2, y - 2, x + boxW + 2, y + 40, acting)
         g.text(font, font.plainSubstrByWidth(seatLabel(table, seat).string, boxW), x, y + 2, TableScreen.WHITE, true)
         // Who plays after the current player, so the tag never lands on the one already playing.
         if (!view.finished && seat == view.next(view.turn)) {
@@ -291,6 +322,22 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
      * follow; under them the cactus to watch out for and the TNT burning.
      */
     private fun renderPiles(g: GuiGraphicsExtractor, view: TutuView, mouseX: Int, mouseY: Int) {
+        if (screen.inWorld) {
+            // Keep the real 3D table unobstructed; show only compact active colour & TNT info at top.
+            val line = TutuUi.stateLine(view)
+            val color = 0xFF000000.toInt() or TutuUi.COLORS.getValue(view.color)
+            if (view.bombs > 0) {
+                val totalW = font.width(line) + 6 + 13 + font.width("×${view.bombs}")
+                val x0 = width / 2 - totalW / 2
+                g.text(font, line, x0, 10, color, true)
+                val tx = x0 + font.width(line) + 6
+                CardArt.drawTnt(g, tx, 8, 11)
+                g.text(font, Component.literal("×${view.bombs}"), tx + 13, 10, TableScreen.RED, true)
+            } else {
+                g.centeredText(font, line, width / 2, 10, color)
+            }
+            return
+        }
         val cy = centerY()
         val scale = PILE_SCALE
         val w = (CardArt.WIDTH * scale).toInt()
@@ -360,10 +407,11 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
     /** A player's name, cards left and latest move, in a box small enough for eight at the table. */
     private fun renderSmallOpponent(g: GuiGraphicsExtractor, table: ClientTable, view: TutuView, seat: Seat, recent: TutuEvent?, x: Int, y: Int) {
         val acting = view.turn == seat && table.snapshot.status == TableStatus.PLAYING
-        g.fill(x - 2, y - 2, x + SMALL_BOX + 2, y + 30, if (acting) 0x90806020.toInt() else 0x70000000)
-        // The latest card played sits in the right of the box; the name gets the rest.
+        PanelText.hudBox(g, x - 2, y - 2, x + SMALL_BOX + 2, y + 30, acting)
+        // The latest card played sits in the right of the box; reserve room for timer when acting.
         val card = recent?.takeIf { it.kind == TutuEventKind.PLAY && !view.finished }
-        val nameRoom = SMALL_BOX - if (card != null) 18 else 0
+        val reserve = maxOf(if (card != null) 18 else 0, if (acting) 24 else 0)
+        val nameRoom = SMALL_BOX - reserve
         g.text(font, font.plainSubstrByWidth(seatLabel(table, seat).string, nameRoom), x, y + 1, TableScreen.WHITE, true)
         g.text(font, Component.literal("× ${view.handCounts[seat]}"), x, y + 15, TableScreen.YELLOW, true)
         if (card != null) {
@@ -377,9 +425,9 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
         if (acting) renderTimer(g, table, x + SMALL_BOX, y + 1, alignRight = true)
     }
 
-    /** Your name, timer and latest news in one line just over your hand, clear of the boxes on the left. */
+    /** Your name, timer and latest news in one line just over your hand (or buttons in 3D view). */
     private fun renderSelfLow(g: GuiGraphicsExtractor, table: ClientTable, view: TutuView, me: Seat, recent: TutuEvent?) {
-        val y = handY() - 16
+        val y = if (screen.inWorld) buttonY() - 14 else handY() - 16
         var x = 8
         val seen = table.snapshot.you != null || view.revealedHands.isNotEmpty()
         val label = if (!seen) Component.translatable("tukuai.table.watching") else seatLabel(table, me)
@@ -387,7 +435,9 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
         x += font.width(label) + 6
         if (view.turn == me && table.snapshot.status == TableStatus.PLAYING && seen) {
             renderTimer(g, table, x, y, alignRight = false)
-            x += 24
+            if (choosing != null) {
+                g.centeredText(font, Component.translatable("tukuai.uno.pick_color"), width / 2, buttonY() - 12, TableScreen.GOLD)
+            }
         }
         if (recent != null && recent.kind != TutuEventKind.PLAY && !view.finished) {
             eventText(recent)?.let { g.text(font, it, width - 8 - font.width(it), y, TableScreen.YELLOW, true) }
@@ -407,6 +457,9 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
         }
         if (view.turn == me && table.snapshot.status == TableStatus.PLAYING && seen) {
             renderTimer(g, table, x, y + 12, alignRight = false)
+            if (choosing != null) {
+                g.centeredText(font, Component.translatable("tukuai.uno.pick_color"), width / 2, buttonY() - 12, TableScreen.GOLD)
+            }
         }
     }
 
@@ -427,12 +480,19 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
         val hovered = cardAt(view, mouseX.toDouble(), mouseY.toDouble())
         val dim = screen.interactive && view.isMyTurn
         hand.forEachIndexed { i, card ->
-            val y = handY() - if (raised(view, card)) RAISE else 0
+            val picked = card == choosing
+            val y = handY() - (if (picked) RAISE + 4 else if (raised(view, card)) RAISE else 0)
             val x = x0 + i * step
             CardArt.draw(g, CardArt.tutu(card), x, y)
-            val right = x + if (i == hand.size - 1) CardArt.WIDTH else step
-            if (dim && !view.playable(card)) g.fill(x, y, right, y + CardArt.HEIGHT, 0x60000000)
-            if (card == hovered) g.fill(x, y, right, y + CardArt.HEIGHT, 0x30FFFFFF)
+            if (picked) {
+                g.fill(x - 1, y - 1, x + CardArt.WIDTH + 1, y, TableScreen.GOLD)
+                g.fill(x - 1, y + CardArt.HEIGHT, x + CardArt.WIDTH + 1, y + CardArt.HEIGHT + 1, TableScreen.GOLD)
+                g.fill(x - 1, y, x, y + CardArt.HEIGHT, TableScreen.GOLD)
+                g.fill(x + CardArt.WIDTH, y, x + CardArt.WIDTH + 1, y + CardArt.HEIGHT, TableScreen.GOLD)
+            }
+            val blocked = dim && !view.playable(card)
+            if (blocked) g.fill(x, y, x + CardArt.WIDTH, y + CardArt.HEIGHT, 0x65000000)
+            if (card == hovered && !blocked) g.fill(x, y, x + CardArt.WIDTH, y + CardArt.HEIGHT, 0x30FFFFFF)
         }
     }
 
@@ -471,7 +531,7 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
         val w = RESULT_WIDTH
         val x = width / 2 - w / 2
         val top = resultTop()
-        g.fill(x, top, x + w, top + resultHeight(view), 0xE0101010.toInt())
+        PanelText.resultBox(g, x, top, x + w, top + resultHeight(view))
         val me = table.snapshot.you
         val color = when {
             me == null -> TableScreen.WHITE

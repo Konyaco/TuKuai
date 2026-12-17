@@ -3,6 +3,7 @@ package io.github.konyaco.tukuai.client.uno
 import com.mojang.blaze3d.platform.InputConstants
 import io.github.konyaco.tukuai.client.CardArt
 import io.github.konyaco.tukuai.client.ClientTable
+import io.github.konyaco.tukuai.client.ClientTables
 import io.github.konyaco.tukuai.client.GamePanel
 import io.github.konyaco.tukuai.client.PanelHost
 import io.github.konyaco.tukuai.client.PanelText
@@ -22,6 +23,7 @@ import io.github.konyaco.tukuai.table.Occupant
 import io.github.konyaco.tukuai.table.TableOp
 import io.github.konyaco.tukuai.table.TableStatus
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvents
@@ -95,30 +97,46 @@ class UnoPanel(private val screen: PanelHost) : GamePanel {
     private fun addTurnButtons(view: UnoView) {
         val y = buttonY()
         val wild = choosing
-        val buttons = ArrayList<Triple<Component, Boolean, () -> Unit>>()
+        val buttons = ArrayList<Triple<Component, Component?, () -> Unit>>()
         if (wild != null) {
-            for (color in UnoColor.entries) buttons += Triple(UnoUi.colorName(color), true) { play(view, wild, color) }
-        } else {
-            val drawn = view.drawn
-            if (drawn != null) {
-                buttons += Triple(Component.translatable("tukuai.uno.keep"), true) { send(UnoAction.Pass) }
-            } else {
-                val label = if (view.pendingDraw > 0) Component.translatable("tukuai.uno.draw_n", view.pendingDraw) else Component.translatable("tukuai.uno.draw")
-                buttons += Triple(label, true) { send(UnoAction.Draw) }
+            UnoColor.entries.forEachIndexed { idx, color ->
+                val label = UnoUi.colorName(color).copy().withColor(UnoUi.COLORS.getValue(color))
+                val tip = Component.translatable("tukuai.uno.pick_color_key", idx + 1)
+                buttons += Triple(label, tip) { play(view, wild, color) }
             }
             if (view.hand.size == 2) {
                 val text = Component.translatable("tukuai.uno.call")
-                buttons += Triple(if (callUno) text.copy().withColor(0xFFDD55) else text, true) {
+                buttons += Triple(if (callUno) text.copy().withColor(0xFFDD55) else text, Component.translatable("tukuai.uno.tip.call")) {
+                    callUno = !callUno
+                    screen.refresh()
+                }
+            }
+            buttons += Triple(Component.translatable("tukuai.table.cancel"), Component.translatable("tukuai.tip.esc_cancel")) {
+                choosing = null
+                screen.refresh()
+            }
+        } else {
+            val drawn = view.drawn
+            if (drawn != null) {
+                buttons += Triple(Component.translatable("tukuai.uno.keep"), Component.translatable("tukuai.uno.tip.keep")) { send(UnoAction.Pass) }
+            } else {
+                val label = if (view.pendingDraw > 0) Component.translatable("tukuai.uno.draw_n", view.pendingDraw) else Component.translatable("tukuai.uno.draw")
+                buttons += Triple(label, Component.translatable("tukuai.uno.tip.draw")) { send(UnoAction.Draw) }
+            }
+            if (view.hand.size == 2) {
+                val text = Component.translatable("tukuai.uno.call")
+                buttons += Triple(if (callUno) text.copy().withColor(0xFFDD55) else text, Component.translatable("tukuai.uno.tip.call")) {
                     callUno = !callUno
                     screen.refresh()
                 }
             }
         }
-        val w = 60
-        val gap = 6
+        val gap = 4
+        val w = if (buttons.size >= 5) minOf(56, (width - 24 - gap * (buttons.size - 1)) / buttons.size) else 60
         var x = (width - (buttons.size * w + (buttons.size - 1) * gap)) / 2
-        for ((label, active, action) in buttons) {
-            screen.button(label, x, y, w, active) { action() }
+        for ((label, tip, action) in buttons) {
+            val b = screen.button(label, x, y, w, true) { action() }
+            tip?.let { b.setTooltip(Tooltip.create(it)) }
             x += w + gap
         }
     }
@@ -131,9 +149,11 @@ class UnoPanel(private val screen: PanelHost) : GamePanel {
         if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
             if (choosing == null) return false
             choosing = null
+            ClientTables.playClick(0.9f)
             screen.refresh()
             return true
         }
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) return false
         pick(table, view, cardAt(view, x, y) ?: return false)
         return true
     }
@@ -154,7 +174,8 @@ class UnoPanel(private val screen: PanelHost) : GamePanel {
     private fun pick(table: ClientTable, view: UnoView, card: UnoCard) {
         if (!view.playable(card) || table.snapshot.status != TableStatus.PLAYING) return
         if (card.face.isWild) {
-            choosing = card
+            ClientTables.playClick(1.2f)
+            choosing = if (choosing == card) null else card
             screen.refresh()
         } else {
             play(view, card)
@@ -182,13 +203,36 @@ class UnoPanel(private val screen: PanelHost) : GamePanel {
         if (!screen.interactive) return false
         val view = table.view as? UnoView ?: return false
         if (!view.isMyTurn || table.snapshot.status != TableStatus.PLAYING) return false
+        val wild = choosing
+        if (wild != null) {
+            when (key) {
+                InputConstants.KEY_ESCAPE -> {
+                    choosing = null
+                    ClientTables.playClick(0.9f)
+                    screen.refresh()
+                    return true
+                }
+                InputConstants.KEY_1, InputConstants.KEY_2, InputConstants.KEY_3, InputConstants.KEY_4 -> {
+                    UnoColor.entries.getOrNull(key - InputConstants.KEY_1)?.let { play(view, wild, it) }
+                    return true
+                }
+                InputConstants.KEY_U -> {
+                    if (view.hand.size == 2) {
+                        callUno = !callUno
+                        screen.refresh()
+                    }
+                    return true
+                }
+            }
+            return false
+        }
         return when (key) {
             InputConstants.KEY_D -> {
-                if (view.drawn == null && choosing == null) send(UnoAction.Draw)
+                if (view.drawn == null) send(UnoAction.Draw)
                 true
             }
             InputConstants.KEY_SPACE, InputConstants.KEY_RETURN -> {
-                if (view.drawn != null && choosing == null) send(UnoAction.Pass)
+                if (view.drawn != null) send(UnoAction.Pass)
                 true
             }
             InputConstants.KEY_U -> {
@@ -249,15 +293,17 @@ class UnoPanel(private val screen: PanelHost) : GamePanel {
     }
 
     private fun renderOpponent(g: GuiGraphicsExtractor, table: ClientTable, view: UnoView, seat: Seat, recent: UnoEvent?, place: Place) {
-        val boxW = 96
+        val compact = screen.inWorld
+        val boxW = if (compact) 74 else 96
+        val margin = if (compact) 4 else 8
         val x = when (place) {
-            Place.LEFT -> 8
+            Place.LEFT -> margin
             Place.TOP -> width / 2 - boxW / 2
-            Place.RIGHT -> width - 8 - boxW
+            Place.RIGHT -> width - margin - boxW
         }
         val y = if (place == Place.TOP) 30 else 74
         val acting = view.turn == seat && table.snapshot.status == TableStatus.PLAYING
-        g.fill(x - 2, y - 2, x + boxW + 2, y + 40, if (acting) 0x90806020.toInt() else 0x70000000)
+        PanelText.hudBox(g, x - 2, y - 2, x + boxW + 2, y + 40, acting)
         g.text(font, font.plainSubstrByWidth(seatLabel(table, seat).string, boxW), x, y + 2, TableScreen.WHITE, true)
         // Who plays after the current player, so the tag never lands on the one already playing.
         if (!view.finished && seat == view.next(view.turn)) {
@@ -300,6 +346,11 @@ class UnoPanel(private val screen: PanelHost) : GamePanel {
 
     /** The draw pile with how many cards are left, and the discard pile with the colour to follow. */
     private fun renderPiles(g: GuiGraphicsExtractor, view: UnoView) {
+        if (screen.inWorld) {
+            // Keep the real 3D table unobstructed; show only the active colour & direction banner at top.
+            g.centeredText(font, UnoUi.stateLine(view), width / 2, 10, 0xFF000000.toInt() or UnoUi.COLORS.getValue(view.color))
+            return
+        }
         val cy = centerY()
         val scale = PILE_SCALE
         val w = (CardArt.WIDTH * scale).toInt()
@@ -333,6 +384,9 @@ class UnoPanel(private val screen: PanelHost) : GamePanel {
         }
         if (view.turn == me && table.snapshot.status == TableStatus.PLAYING && seen) {
             renderTimer(g, table, x, y + 12, alignRight = false)
+            if (choosing != null) {
+                g.centeredText(font, Component.translatable("tukuai.uno.pick_color"), width / 2, buttonY() - 12, TableScreen.GOLD)
+            }
         }
     }
 
@@ -353,12 +407,19 @@ class UnoPanel(private val screen: PanelHost) : GamePanel {
         val hovered = cardAt(view, mouseX.toDouble(), mouseY.toDouble())
         val dim = screen.interactive && view.isMyTurn
         hand.forEachIndexed { i, card ->
-            val y = handY() - if (raised(view, card)) RAISE else 0
+            val picked = card == choosing
+            val y = handY() - (if (picked) RAISE + 4 else if (raised(view, card)) RAISE else 0)
             val x = x0 + i * step
             CardArt.draw(g, CardArt.uno(card), x, y)
-            val right = x + if (i == hand.size - 1) CardArt.WIDTH else step
-            if (dim && !view.playable(card)) g.fill(x, y, right, y + CardArt.HEIGHT, 0x60000000)
-            if (card == hovered) g.fill(x, y, right, y + CardArt.HEIGHT, 0x30FFFFFF)
+            if (picked) {
+                g.fill(x - 1, y - 1, x + CardArt.WIDTH + 1, y, TableScreen.GOLD)
+                g.fill(x - 1, y + CardArt.HEIGHT, x + CardArt.WIDTH + 1, y + CardArt.HEIGHT + 1, TableScreen.GOLD)
+                g.fill(x - 1, y, x, y + CardArt.HEIGHT, TableScreen.GOLD)
+                g.fill(x + CardArt.WIDTH, y, x + CardArt.WIDTH + 1, y + CardArt.HEIGHT, TableScreen.GOLD)
+            }
+            val blocked = dim && !view.playable(card)
+            if (blocked) g.fill(x, y, x + CardArt.WIDTH, y + CardArt.HEIGHT, 0x65000000)
+            if (card == hovered && !blocked) g.fill(x, y, x + CardArt.WIDTH, y + CardArt.HEIGHT, 0x30FFFFFF)
         }
     }
 
@@ -395,7 +456,7 @@ class UnoPanel(private val screen: PanelHost) : GamePanel {
         val w = RESULT_WIDTH
         val x = width / 2 - w / 2
         val top = resultTop()
-        g.fill(x, top, x + w, top + resultHeight(view), 0xE0101010.toInt())
+        PanelText.resultBox(g, x, top, x + w, top + resultHeight(view))
         val me = table.snapshot.you
         val winner = TableScreen.seatName(table.snapshot.seats.getOrNull(settlement.winner)?.occupant, settlement.winner)
         val color = when {

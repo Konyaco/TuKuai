@@ -70,9 +70,11 @@ class PlayingCardHand(private val host: PanelHost) {
         if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
             if (selected.isEmpty()) return false
             selected.clear()
+            ClientTables.playClick(0.9f)
             host.refresh()
             return true
         }
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) return false
         val card = cardAt(hand, x, y) ?: return false
         toggle(card)
         sweep = card in selected
@@ -102,7 +104,19 @@ class PlayingCardHand(private val host: PanelHost) {
             if (right <= from || left > to) return@forEachIndexed
             changed = changed or if (picking) selected.add(card) else selected.remove(card)
         }
-        if (changed) host.refresh()
+        if (changed) {
+            ClientTables.playClick(if (picking) 1.25f else 0.95f)
+            host.refresh()
+        }
+        return true
+    }
+
+    /** Clears every picked card; returns true if anything was cleared. */
+    fun clear(): Boolean {
+        if (selected.isEmpty()) return false
+        selected.clear()
+        ClientTables.playClick(0.9f)
+        host.refresh()
         return true
     }
 
@@ -123,14 +137,23 @@ class PlayingCardHand(private val host: PanelHost) {
     fun dragTableCard(hand: Collection<PlayingCard>, card: TableCard) {
         val picking = sweep ?: return
         val swept = hand.firstOrNull { CardArt.face(it) == card.sprite } ?: return
-        if (if (picking) selected.add(swept) else selected.remove(swept)) host.refresh()
+        if (if (picking) selected.add(swept) else selected.remove(swept)) {
+            ClientTables.playClick(if (picking) 1.25f else 0.95f)
+            host.refresh()
+        }
     }
 
     /** Whether [card] on the table shows a picked card. */
     fun isRaised(card: TableCard): Boolean = selected.any { CardArt.face(it) == card.sprite }
 
     private fun toggle(card: PlayingCard) {
-        if (!selected.remove(card)) selected += card
+        val picked = if (!selected.remove(card)) {
+            selected += card
+            true
+        } else {
+            false
+        }
+        ClientTables.playClick(if (picked) 1.25f else 0.95f)
         host.refresh()
     }
 
@@ -148,7 +171,14 @@ class PlayingCardHand(private val host: PanelHost) {
         return null
     }
 
-    fun render(g: GuiGraphicsExtractor, hand: List<PlayingCard>, mouseX: Int, mouseY: Int) {
+    fun render(
+        g: GuiGraphicsExtractor,
+        hand: List<PlayingCard>,
+        mouseX: Int,
+        mouseY: Int,
+        dim: (PlayingCard) -> Boolean = { false },
+        accent: (PlayingCard) -> Int = { 0 },
+    ) {
         if (hand.isEmpty() || host.inWorld) return
         val step = step(hand.size)
         val x0 = x(hand.size)
@@ -157,7 +187,10 @@ class PlayingCardHand(private val host: PanelHost) {
             val y = y() - if (card in selected) RAISE else 0
             val x = x0 + i * step
             CardArt.drawCard(g, card, x, y)
-            if (card == hovered) g.fill(x, y, x + if (i == hand.size - 1) CardArt.WIDTH else step, y + CardArt.HEIGHT, 0x30FFFFFF)
+            val bar = accent(card)
+            if (bar != 0) g.fill(x + 1, y + 1, x + CardArt.WIDTH - 1, y + 3, bar)
+            if (dim(card)) g.fill(x, y, x + CardArt.WIDTH, y + CardArt.HEIGHT, 0x65000000)
+            if (card == hovered) g.fill(x, y, x + CardArt.WIDTH, y + CardArt.HEIGHT, 0x30FFFFFF)
         }
     }
 
@@ -224,12 +257,35 @@ object PanelText {
         g.text(font, TableScreen.presetName(s.gameId, s.presetId), 6, 6, TableScreen.GRAY, true)
     }
 
+    /** Warm Minecraft-native panel fill used by opponent cards and self-turn badges. */
+    fun hudBox(g: GuiGraphicsExtractor, x0: Int, y0: Int, x1: Int, y1: Int, acting: Boolean, muted: Boolean = false) {
+        val fill = when {
+            acting -> 0xB85C4618.toInt()
+            muted -> 0x5512100E.toInt()
+            else -> 0x9E181410.toInt()
+        }
+        g.fill(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 0xA0000000.toInt())
+        g.fill(x0, y0, x1, y1, fill)
+        if (acting) g.fill(x0, y0, x1, y0 + 1, TableScreen.GOLD)
+    }
+
+    /** Warm Minecraft-native modal box for end-of-round results, matching TableScreen. */
+    fun resultBox(g: GuiGraphicsExtractor, x0: Int, y0: Int, x1: Int, y1: Int) {
+        g.fill(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 0xCC000000.toInt())
+        g.fill(x0, y0, x1, y1, 0xEB181410.toInt())
+        g.fill(x0, y0, x1, y0 + 1, 0xFFC9A44A.toInt())
+        g.fill(x0, y1 - 1, x1, y1, 0xFF0A0806.toInt())
+    }
+
     /**
      * Beside the turn buttons while cards are picked: what they make, in green, or in red
-     * why they cannot go out, so a greyed out play button says why.
+     * why they cannot go out, so a greyed out play button says why. Clamped to stay on screen.
      */
-    fun picked(g: GuiGraphicsExtractor, text: Component, ok: Boolean, x: Int, y: Int) =
-        text(g, text, x, y, if (ok) TableScreen.GREEN else TableScreen.RED, Align.LEFT)
+    fun picked(g: GuiGraphicsExtractor, text: Component, ok: Boolean, x: Int, y: Int, screenW: Int = Int.MAX_VALUE) {
+        val w = font.width(text)
+        val clampedX = if (screenW < Int.MAX_VALUE) minOf(x, screenW - 6 - w).coerceAtLeast(6) else x
+        text(g, text, clampedX, y, if (ok) TableScreen.GREEN else TableScreen.RED, Align.LEFT)
+    }
 
     /** One line of text lined up on [x] as [align] says. */
     fun text(g: GuiGraphicsExtractor, text: Component, x: Int, y: Int, color: Int, align: Align) {

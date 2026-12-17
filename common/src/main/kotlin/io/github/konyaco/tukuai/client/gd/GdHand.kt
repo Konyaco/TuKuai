@@ -2,6 +2,7 @@ package io.github.konyaco.tukuai.client.gd
 
 import com.mojang.blaze3d.platform.InputConstants
 import io.github.konyaco.tukuai.client.CardArt
+import io.github.konyaco.tukuai.client.ClientTables
 import io.github.konyaco.tukuai.client.PanelHost
 import io.github.konyaco.tukuai.client.PlayingCardHand
 import io.github.konyaco.tukuai.client.TableCard
@@ -84,9 +85,12 @@ class GdHand(private val host: PanelHost, private val oneRowMost: Int = ONE_ROW_
         lastStep = step
     }
 
-    fun clear() {
+    fun clear(): Boolean {
+        if (picked.isEmpty()) return false
         picked.clear()
+        ClientTables.playClick(0.9f)
         host.refresh()
+        return true
     }
 
     /**
@@ -117,15 +121,20 @@ class GdHand(private val host: PanelHost, private val oneRowMost: Int = ONE_ROW_
      */
     fun click(x: Double, y: Double, button: Int): Boolean {
         if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
-            if (picked.isEmpty()) return false
-            clear()
-            return true
+            return clear()
         }
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) return false
         val i = cardAt(x, y) ?: return false
-        if (!picked.remove(i)) picked += i
-        sweep = i in picked
+        val nowPicked = if (!picked.remove(i)) {
+            picked += i
+            true
+        } else {
+            false
+        }
+        sweep = nowPicked
         sweepRow = rows(cards.size)[i].first
         sweepX = x
+        ClientTables.playClick(if (nowPicked) 1.25f else 0.95f)
         host.refresh()
         return true
     }
@@ -150,7 +159,10 @@ class GdHand(private val host: PanelHost, private val oneRowMost: Int = ONE_ROW_
             if (right <= from || left > to) continue
             changed = changed or if (picking) picked.add(i) else picked.remove(i)
         }
-        if (changed) host.refresh()
+        if (changed) {
+            ClientTables.playClick(if (picking) 1.25f else 0.95f)
+            host.refresh()
+        }
         return true
     }
 
@@ -161,8 +173,14 @@ class GdHand(private val host: PanelHost, private val oneRowMost: Int = ONE_ROW_
     /** A click on one of the player's cards on the table: picks or drops it, and starts a sweep. */
     fun clickTableCard(card: TableCard): Boolean {
         val i = keys.indexOf(card.key).takeIf { it >= 0 } ?: return false
-        if (!picked.remove(i)) picked += i
-        sweep = i in picked
+        val nowPicked = if (!picked.remove(i)) {
+            picked += i
+            true
+        } else {
+            false
+        }
+        sweep = nowPicked
+        ClientTables.playClick(if (nowPicked) 1.25f else 0.95f)
         host.refresh()
         return true
     }
@@ -171,7 +189,10 @@ class GdHand(private val host: PanelHost, private val oneRowMost: Int = ONE_ROW_
     fun dragTableCard(card: TableCard) {
         val picking = sweep ?: return
         val i = keys.indexOf(card.key).takeIf { it >= 0 } ?: return
-        if (if (picking) picked.add(i) else picked.remove(i)) host.refresh()
+        if (if (picking) picked.add(i) else picked.remove(i)) {
+            ClientTables.playClick(if (picking) 1.25f else 0.95f)
+            host.refresh()
+        }
     }
 
     /** Whether [card] on the table shows a picked card. */
@@ -190,8 +211,14 @@ class GdHand(private val host: PanelHost, private val oneRowMost: Int = ONE_ROW_
         return null
     }
 
-    /** Draws the hand; [wild] says which cards to mark as wild. */
-    fun render(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, wild: (PlayingCard) -> Boolean) {
+    /** Draws the hand; [wild] says which cards to mark as wild, [dim] which cannot be picked right now. */
+    fun render(
+        g: GuiGraphicsExtractor,
+        mouseX: Int,
+        mouseY: Int,
+        dim: (PlayingCard) -> Boolean = { false },
+        wild: (PlayingCard) -> Boolean,
+    ) {
         val n = cards.size
         if (n == 0 || host.inWorld) return
         val hovered = cardAt(mouseX.toDouble(), mouseY.toDouble())
@@ -199,7 +226,8 @@ class GdHand(private val host: PanelHost, private val oneRowMost: Int = ONE_ROW_
             val (x, y) = position(n, i)
             CardArt.drawCard(g, cards[i], x, y)
             if (wild(cards[i])) GdUi.wildFrame(g, x, y, 1f)
-            if (i == hovered) g.fill(x, y, x + CardArt.WIDTH, y + CardArt.HEIGHT, 0x30FFFFFF)
+            if (dim(cards[i])) g.fill(x, y, x + CardArt.WIDTH, y + CardArt.HEIGHT, 0x65000000)
+            if (i == hovered && !dim(cards[i])) g.fill(x, y, x + CardArt.WIDTH, y + CardArt.HEIGHT, 0x30FFFFFF)
         }
     }
 

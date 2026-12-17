@@ -23,6 +23,7 @@ import io.github.konyaco.tukuai.engine.core.Seat
 import io.github.konyaco.tukuai.table.TableOp
 import io.github.konyaco.tukuai.table.TableStatus
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvents
@@ -81,9 +82,15 @@ class BluffPanel(private val screen: PanelHost) : GamePanel {
         val w = 76
         val gap = 6
         var x = (width - (2 * w + gap)) / 2
-        screen.button(Component.translatable("tukuai.bluff.call"), x, y, w, view.canCall) { send(BluffAction.Call) }
+        val callBtn = screen.button(Component.translatable("tukuai.bluff.call"), x, y, w, view.canCall) { send(BluffAction.Call) }
+        callBtn.setTooltip(Tooltip.create(Component.translatable(if (view.canCall) "tukuai.bluff.tip.call" else "tukuai.tip.no_claim")))
         x += w + gap
-        screen.button(Component.translatable("tukuai.bluff.play"), x, y, w, canPlay(view)) { send(BluffAction.Play(selected.toList())) }
+        val playOk = canPlay(view)
+        val playBtn = screen.button(Component.translatable("tukuai.bluff.play"), x, y, w, playOk) { send(BluffAction.Play(selected.toList())) }
+        if (!playOk) {
+            val tip = if (view.mustCall) Component.translatable("tukuai.tip.need_call") else Component.translatable("tukuai.tip.need_cards")
+            playBtn.setTooltip(Tooltip.create(tip))
+        }
     }
 
     private fun lightKey(view: BluffView) = if (view.rules.penalty == BluffPenalty.FUSE) "tukuai.bluff.light" else "tukuai.bluff.lose_heart"
@@ -93,13 +100,14 @@ class BluffPanel(private val screen: PanelHost) : GamePanel {
     override fun mouseClicked(table: ClientTable, x: Double, y: Double, button: Int): Boolean {
         if (!screen.interactive) return false
         val view = table.view as? BluffView ?: return false
-        if (view.seat == null) return false
+        if (view.seat == null || view.phase == BluffPhase.PENALTY) return false
         return picker.click(sortedHand(view), x, y, button)
     }
 
     override fun clickTableCard(table: ClientTable, card: TableCard): Boolean {
         if (!screen.interactive) return false
         val view = table.view as? BluffView ?: return false
+        if (view.phase == BluffPhase.PENALTY) return false
         return picker.clickTableCard(view.hand, card)
     }
 
@@ -117,9 +125,10 @@ class BluffPanel(private val screen: PanelHost) : GamePanel {
         picker.dragTableCard(view.hand, card)
     }
 
-    /** Space or Enter plays the picked cards, or takes the penalty; C calls the last play a lie. */
+    /** Space or Enter plays the picked cards, or takes the penalty; C calls the last play a lie; Esc clears picked cards. */
     override fun keyPressed(table: ClientTable, key: Int): Boolean {
         val view = table.view as? BluffView ?: return false
+        if (key == InputConstants.KEY_ESCAPE) return picker.clear()
         if (!myTurn(table, view)) return false
         return when (key) {
             InputConstants.KEY_SPACE, InputConstants.KEY_RETURN -> {
@@ -141,39 +150,36 @@ class BluffPanel(private val screen: PanelHost) : GamePanel {
         val s = table.snapshot
         val me = s.you ?: 0
         PanelText.title(g, table, screen.interactive, width)
+        val boxW = if (screen.inWorld) 76 else BOX
         for (seat in 0 until view.players) {
             if (seat == me) continue
-            val (x, y) = SeatBoxes.of(view.players, me, seat, width, BOX)
-            renderOpponent(g, table, view, seat, x, y)
+            val (x, y) = SeatBoxes.of(view.players, me, seat, width, boxW)
+            renderOpponent(g, table, view, seat, x, y, boxW)
         }
         if (!view.finished) renderMiddle(g, table, view)
         renderSelf(g, table, view, me)
-        picker.render(g, sortedHand(view), mouseX, mouseY)
+        picker.render(g, sortedHand(view), mouseX, mouseY, accent = { card -> if (Bluff.matches(card, view.target)) TableScreen.GREEN else 0 })
         if (view.finished) renderResult(g, table, view)
     }
 
     /** A player's name, cards left, creeper or hearts, and what they laid down last this round. */
-    private fun renderOpponent(g: GuiGraphicsExtractor, table: ClientTable, view: BluffView, seat: Seat, x: Int, y: Int) {
+    private fun renderOpponent(g: GuiGraphicsExtractor, table: ClientTable, view: BluffView, seat: Seat, x: Int, y: Int, boxW: Int) {
         val acting = view.toAct == seat && table.snapshot.status == TableStatus.PLAYING
         val out = view.out[seat]
-        val fill = when {
-            acting -> 0x90806020.toInt()
-            out -> 0x50000000
-            else -> 0x70000000
-        }
-        g.fill(x - 2, y - 2, x + BOX + 2, y + 46, fill)
-        g.text(font, font.plainSubstrByWidth(PanelText.seatLabel(table, seat).string, BOX), x, y + 1, if (out) TableScreen.GRAY else TableScreen.WHITE, true)
+        PanelText.hudBox(g, x - 2, y - 2, x + boxW + 2, y + 46, acting, muted = out)
+        g.text(font, font.plainSubstrByWidth(PanelText.seatLabel(table, seat).string, boxW), x, y + 1, if (out) TableScreen.GRAY else TableScreen.WHITE, true)
         if (out) {
             g.text(font, Component.translatable("tukuai.bluff.out"), x, y + 14, TableScreen.RED, true)
             return
         }
         CardArt.draw(g, CardArt.back(), x, y + 12, 0.5f)
         g.text(font, Component.literal("× ${view.handCounts[seat]}"), x + 18, y + 18, TableScreen.YELLOW, true)
-        renderChances(g, view, seat, x + BOX, y + 18, alignRight = true)
-        // The last play this round, or the call it made.
+        renderChances(g, view, seat, x + boxW, y + 18, alignRight = true)
+        // The last play this round, or the call it made; reserve right room when the timer shows.
         val news = news(view, seat)
-        if (news != null) g.text(font, font.plainSubstrByWidth(news.string, BOX), x, y + 36, TableScreen.GRAY, true)
-        if (acting) PanelText.timer(g, table, x + BOX, y + 36, alignRight = true)
+        val newsRoom = if (acting) boxW - 24 else boxW
+        if (news != null && newsRoom > 16) g.text(font, font.plainSubstrByWidth(news.string, newsRoom), x, y + 36, TableScreen.GRAY, true)
+        if (acting) PanelText.timer(g, table, x + boxW, y + 36, alignRight = true)
     }
 
     /** "🔥 2/6" for a creeper lit twice of a six-long fuse, or a row of hearts, ending at or starting from [x]. */
@@ -210,15 +216,18 @@ class BluffPanel(private val screen: PanelHost) : GamePanel {
         val cx = width / 2
         val w = CardArt.WIDTH
         val h = CardArt.HEIGHT
-        // Called for: the card, its name above.
-        g.centeredText(font, Component.translatable("tukuai.bluff.calling", BluffUi.rankName(view.target), view.round), cx, cy - 12, TableScreen.GOLD)
-        CardArt.drawCard(g, BluffUi.called(view.target), cx - w - 6, cy)
-        // The pile, face down.
-        if (view.pileCount > 0) {
-            CardArt.draw(g, CardArt.back(), cx + 6, cy)
-            g.text(font, Component.literal("× ${view.pileCount}"), cx + 6 + w + 4, cy + h / 2 - 4, TableScreen.YELLOW, true)
+        // Called for: in 3D view skip the giant 2D center cards so the real table stays visible.
+        val titleY = if (screen.inWorld) 52 else cy - 12
+        g.centeredText(font, Component.translatable("tukuai.bluff.calling", BluffUi.rankName(view.target), view.round), cx, titleY, TableScreen.GOLD)
+        if (!screen.inWorld) {
+            CardArt.drawCard(g, BluffUi.called(view.target), cx - w - 6, cy)
+            // The pile, face down.
+            if (view.pileCount > 0) {
+                CardArt.draw(g, CardArt.back(), cx + 6, cy)
+                g.text(font, Component.literal("× ${view.pileCount}"), cx + 6 + w + 4, cy + h / 2 - 4, TableScreen.YELLOW, true)
+            }
         }
-        var y = cy + h + 6
+        var y = if (screen.inWorld) 64 else cy + h + 6
         val light = BluffUi.recentLight(table)
         val reveal = view.reveal
         when {
@@ -294,7 +303,7 @@ class BluffPanel(private val screen: PanelHost) : GamePanel {
                 honest -> Component.translatable("tukuai.bluff.picked.honest", selected.size)
                 else -> Component.translatable("tukuai.bluff.picked.lie", selected.size)
             }
-            PanelText.text(g, text, width / 2 + 88, buttonY() + 6, if (problem) TableScreen.RED else if (honest) TableScreen.GREEN else TableScreen.YELLOW, PanelText.Align.LEFT)
+            PanelText.picked(g, text, !problem && honest, width / 2 + 88, buttonY() + 6, width)
         }
     }
 
@@ -308,7 +317,7 @@ class BluffPanel(private val screen: PanelHost) : GamePanel {
         val w = 212
         val x = width / 2 - w / 2
         val top = resultTop()
-        g.fill(x, top, x + w, top + resultHeight(view), 0xE0101010.toInt())
+        PanelText.resultBox(g, x, top, x + w, top + resultHeight(view))
         val me = table.snapshot.you
         val color = if (me == null) TableScreen.WHITE else if (me == winner) TableScreen.GREEN else TableScreen.RED
         g.centeredText(font, Component.translatable("tukuai.bluff.won", name(table, winner)), width / 2, top + 6, color)

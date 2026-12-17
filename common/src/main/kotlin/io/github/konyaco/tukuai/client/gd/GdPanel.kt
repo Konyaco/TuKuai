@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import io.github.konyaco.tukuai.client.CardArt
 import io.github.konyaco.tukuai.client.ClientConfig
 import io.github.konyaco.tukuai.client.ClientTable
+import io.github.konyaco.tukuai.client.ClientTables
 import io.github.konyaco.tukuai.client.GamePanel
 import io.github.konyaco.tukuai.client.PanelHost
 import io.github.konyaco.tukuai.client.PanelText
@@ -27,6 +28,7 @@ import io.github.konyaco.tukuai.engine.guandan.isWild
 import io.github.konyaco.tukuai.table.TableOp
 import io.github.konyaco.tukuai.table.TableStatus
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvents
@@ -99,9 +101,10 @@ class GdPanel(private val screen: PanelHost) : GamePanel {
         if (s.status == TableStatus.FINISHED) screen.finishButtons(table, width / 2, resultBottom - 24)
         if (owesReturn(table, view)) {
             val choice = returnChoice(view)
-            screen.button(Component.translatable("tukuai.guandan.give_back"), width / 2 - 40, buttonY(), 80, choice != null) {
+            val btn = screen.button(Component.translatable("tukuai.guandan.give_back"), width / 2 - 40, buttonY(), 80, choice != null) {
                 choice?.let { send(GdAction.Return(it)) }
             }
+            if (choice == null) btn.setTooltip(Tooltip.create(Component.translatable("tukuai.guandan.return_hint")))
             return
         }
         val turn = turn(table, view) ?: return
@@ -110,22 +113,28 @@ class GdPanel(private val screen: PanelHost) : GamePanel {
         var x = (width - (3 * w + 2 * gap)) / 2
         val y = buttonY()
         screen.button(Component.translatable("tukuai.ddz.pass"), x, y, w, turn.canPass) { send(GdAction.Pass) }
+            .setTooltip(Tooltip.create(Component.translatable(if (turn.canPass) "tukuai.tip.pass_key" else "tukuai.tip.cant_pass")))
         x += w + gap
         screen.button(Component.translatable("tukuai.ddz.hint"), x, y, w) { hint(view, turn) }
+            .setTooltip(Tooltip.create(Component.translatable("tukuai.tip.hint")))
         x += w + gap
-        screen.button(Component.translatable("tukuai.ddz.play"), x, y, w, turn.reading(selected) != null) {
+        val canPlay = turn.reading(selected) != null
+        screen.button(Component.translatable("tukuai.ddz.play"), x, y, w, canPlay) {
             send(GdAction.PlayCards(selected))
-        }
+        }.setTooltip(Tooltip.create(Component.translatable(if (canPlay) "tukuai.tip.play_key" else "tukuai.tip.need_cards")))
     }
 
-    /** Picks cards for the player: first what the computer would play, then every other legal play in turn. */
+    /** Picks cards for the player: first what the computer would play, then every other legal play in turn. Never auto-passes. */
     private fun hint(view: GdView, turn: GdTurn) {
         val found = picker.hint {
             val suggestion = (GdBot(BotLevel.NORMAL, 0, 0).act(view) as? GdAction.PlayCards)?.cards
             val options = turn.plays.sortedWith(compareBy({ it.pattern.isBomb }, { it.pattern.tier }, { it.pattern.main }, { -it.cards.size })).map { it.cards }
             listOfNotNull(suggestion) + options
         }
-        if (!found && turn.canPass) send(GdAction.Pass)
+        if (!found) {
+            picker.clear()
+            ClientTables.playClick(0.7f)
+        }
     }
 
     // ---- Input ---------------------------------------------------------------------------------
@@ -154,6 +163,14 @@ class GdPanel(private val screen: PanelHost) : GamePanel {
 
     override fun keyPressed(table: ClientTable, key: Int): Boolean {
         val view = table.view as? GdView ?: return false
+        if (key == InputConstants.KEY_ESCAPE) return picker.clear()
+        if (view.phase == GdPhase.ROUND_OVER && live(table) && view.isMyTurn) {
+            if (key == InputConstants.KEY_SPACE || key == InputConstants.KEY_RETURN) {
+                send(GdAction.Next)
+                return true
+            }
+            return false
+        }
         if (owesReturn(table, view)) {
             if (key != InputConstants.KEY_SPACE && key != InputConstants.KEY_RETURN) return false
             returnChoice(view)?.let { send(GdAction.Return(it)) }
@@ -167,6 +184,10 @@ class GdPanel(private val screen: PanelHost) : GamePanel {
                 } else if (selected.isEmpty() && turn.canPass) {
                     send(GdAction.Pass)
                 }
+                true
+            }
+            InputConstants.KEY_P -> {
+                if (turn.canPass) send(GdAction.Pass)
                 true
             }
             InputConstants.KEY_H -> {
@@ -198,10 +219,14 @@ class GdPanel(private val screen: PanelHost) : GamePanel {
             recent[me]?.let { renderEvent(g, view, it, width / 2, buttonY() - 28, PanelText.Align.CENTER, scale = 0.5f, step = 9) }
             renderTributes(g, table, view)
             renderNote(g, table, view)
+            if (owesReturn(table, view) && selected.isNotEmpty() && returnChoice(view) == null) {
+                PanelText.picked(g, Component.translatable("tukuai.guandan.return_hint"), false, width / 2 + 46, buttonY() + 6, width)
+            }
             turn(table, view)?.let { renderPicked(g, it, view) }
         }
         renderSelf(g, table, view, me)
-        picker.render(g, mouseX, mouseY) { it.isWild(view.levelRank) }
+        val returnable = if (owesReturn(table, view)) Guandan.returnable(view.hand, view.levelRank).toSet() else null
+        picker.render(g, mouseX, mouseY, dim = { c -> returnable != null && c !in returnable }) { it.isWild(view.levelRank) }
         if (over) renderResult(g, table, view)
     }
 
@@ -293,8 +318,16 @@ class GdPanel(private val screen: PanelHost) : GamePanel {
         if (recent == null || over) return
         when (place) {
             Place.TOP -> renderEvent(g, view, recent, width / 2, y + BOX_H + 4, PanelText.Align.CENTER, scale = 0.5f, step = 9)
-            Place.LEFT -> renderEvent(g, view, recent, x + boxW + 8, y + 4, PanelText.Align.LEFT, scale = 0.5f, step = 9)
-            Place.RIGHT -> renderEvent(g, view, recent, x - 8, y + 4, PanelText.Align.RIGHT, scale = 0.5f, step = 9)
+            Place.LEFT -> if (compact) {
+                renderEvent(g, view, recent, x, y + BOX_H + 4, PanelText.Align.LEFT, scale = 0.5f, step = 7)
+            } else {
+                renderEvent(g, view, recent, x + boxW + 8, y + 4, PanelText.Align.LEFT, scale = 0.5f, step = 9)
+            }
+            Place.RIGHT -> if (compact) {
+                renderEvent(g, view, recent, x + boxW, y + BOX_H + 4, PanelText.Align.RIGHT, scale = 0.5f, step = 7)
+            } else {
+                renderEvent(g, view, recent, x - 8, y + 4, PanelText.Align.RIGHT, scale = 0.5f, step = 9)
+            }
         }
     }
 
@@ -387,7 +420,7 @@ class GdPanel(private val screen: PanelHost) : GamePanel {
             GdPatterns.classify(selected, view.levelRank).isNotEmpty() -> Component.translatable("tukuai.play.too_small")
             else -> Component.translatable("tukuai.play.no_pattern")
         }
-        PanelText.picked(g, text, pattern != null, width / 2 + 98, buttonY() + 6)
+        PanelText.picked(g, text, pattern != null, width / 2 + 98, buttonY() + 6, width)
     }
 
     /** Where line [i] of a note [lines] long goes; the last one sits just over the buttons. */
@@ -406,7 +439,7 @@ class GdPanel(private val screen: PanelHost) : GamePanel {
         val w = 220
         val x = width / 2 - w / 2
         val top = RESULT_TOP
-        g.fill(x, top, x + w, top + resultHeight(view), 0xF8101010.toInt())
+        PanelText.resultBox(g, x, top, x + w, top + resultHeight(view))
         val me = table.snapshot.you
         val winner = round.order[0]
         val color = if (me == null) TableScreen.WHITE else if (Guandan.team(me) == Guandan.team(winner)) TableScreen.GREEN else TableScreen.RED

@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import io.github.konyaco.tukuai.client.CardArt
 import io.github.konyaco.tukuai.client.ClientConfig
 import io.github.konyaco.tukuai.client.ClientTable
+import io.github.konyaco.tukuai.client.ClientTables
 import io.github.konyaco.tukuai.client.GamePanel
 import io.github.konyaco.tukuai.client.PanelHost
 import io.github.konyaco.tukuai.client.PanelText
@@ -27,6 +28,7 @@ import io.github.konyaco.tukuai.engine.paodekuai.bot.PdkBot
 import io.github.konyaco.tukuai.table.TableOp
 import io.github.konyaco.tukuai.table.TableStatus
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvents
@@ -89,23 +91,34 @@ class PdkPanel(private val screen: PanelHost) : GamePanel {
         val gap = 6
         var x = (width - (3 * w + 2 * gap)) / 2
         val y = buttonY()
+        val passTip = when {
+            turn.canPass -> Component.translatable("tukuai.tip.pass_key")
+            turn.toBeat != null -> Component.translatable("tukuai.tip.must_beat_pass")
+            else -> Component.translatable("tukuai.tip.cant_pass")
+        }
         screen.button(Component.translatable("tukuai.ddz.pass"), x, y, w, turn.canPass) { send(PdkAction.Pass) }
+            .setTooltip(Tooltip.create(passTip))
         x += w + gap
         screen.button(Component.translatable("tukuai.ddz.hint"), x, y, w) { hint(view, turn) }
+            .setTooltip(Tooltip.create(Component.translatable("tukuai.tip.hint")))
         x += w + gap
-        screen.button(Component.translatable("tukuai.ddz.play"), x, y, w, turn.reading(selected) != null) {
+        val canPlay = turn.reading(selected) != null
+        screen.button(Component.translatable("tukuai.ddz.play"), x, y, w, canPlay) {
             send(PdkAction.PlayCards(selected.toList()))
-        }
+        }.setTooltip(Tooltip.create(Component.translatable(if (canPlay) "tukuai.tip.play_key" else "tukuai.tip.need_cards")))
     }
 
-    /** Picks cards for the player: first what the computer would play, then every other legal play in turn. */
+    /** Picks cards for the player: first what the computer would play, then every other legal play in turn. Never auto-passes. */
     private fun hint(view: PdkView, turn: PdkTurn) {
         val found = picker.hint {
             val suggestion = (PdkBot(BotLevel.NORMAL, 0).act(view) as? PdkAction.PlayCards)?.cards
             val options = turn.plays.sortedWith(compareBy({ it.pattern.isBomb }, { it.pattern.main }, { -it.cards.size })).map { it.cards }
             listOfNotNull(suggestion) + options
         }
-        if (!found && turn.canPass) send(PdkAction.Pass)
+        if (!found) {
+            picker.clear()
+            ClientTables.playClick(0.7f)
+        }
     }
 
     // ---- Input ---------------------------------------------------------------------------------
@@ -139,6 +152,7 @@ class PdkPanel(private val screen: PanelHost) : GamePanel {
 
     override fun keyPressed(table: ClientTable, key: Int): Boolean {
         val view = table.view as? PdkView ?: return false
+        if (key == InputConstants.KEY_ESCAPE) return picker.clear()
         val turn = turn(table, view) ?: return false
         return when (key) {
             InputConstants.KEY_SPACE, InputConstants.KEY_RETURN -> {
@@ -147,6 +161,10 @@ class PdkPanel(private val screen: PanelHost) : GamePanel {
                 } else if (selected.isEmpty() && turn.canPass) {
                     send(PdkAction.Pass)
                 }
+                true
+            }
+            InputConstants.KEY_P -> {
+                if (turn.canPass) send(PdkAction.Pass)
                 true
             }
             InputConstants.KEY_H -> {
@@ -213,7 +231,7 @@ class PdkPanel(private val screen: PanelHost) : GamePanel {
             PdkPatterns.classify(selected, turn.rules, last).isNotEmpty() -> Component.translatable("tukuai.play.too_small")
             else -> Component.translatable("tukuai.play.no_pattern")
         }
-        PanelText.picked(g, text, pattern != null, width / 2 + 98, buttonY() + 6)
+        PanelText.picked(g, text, pattern != null, width / 2 + 98, buttonY() + 6, width)
     }
 
     private fun renderOpponent(g: GuiGraphicsExtractor, table: ClientTable, view: PdkView, seat: Seat, recent: PdkEvent?, onLeft: Boolean) {
@@ -224,7 +242,7 @@ class PdkPanel(private val screen: PanelHost) : GamePanel {
         val x = if (onLeft) margin else width - margin - boxW
         val y = 70
         val acting = view.turn == seat && table.snapshot.status == TableStatus.PLAYING
-        g.fill(x - 2, y - 2, x + boxW + 2, y + 54, if (acting) 0x90806020.toInt() else 0x70000000)
+        PanelText.hudBox(g, x - 2, y - 2, x + boxW + 2, y + 54, acting)
         g.text(font, font.plainSubstrByWidth(PanelText.seatLabel(table, seat).string, boxW), x, y + 4, TableScreen.WHITE, true)
 
         val count = view.handCounts[seat]
@@ -281,7 +299,7 @@ class PdkPanel(private val screen: PanelHost) : GamePanel {
         val w = 210
         val x = width / 2 - w / 2
         val top = RESULT_TOP
-        g.fill(x, top, x + w, top + RESULT_HEIGHT, 0xE0101010.toInt())
+        PanelText.resultBox(g, x, top, x + w, top + RESULT_HEIGHT)
         val me = table.snapshot.you
         val winner = PanelText.seatLabel(table, settlement.winner)
         val color = if (me == null) TableScreen.WHITE else if (me == settlement.winner) TableScreen.GREEN else TableScreen.RED

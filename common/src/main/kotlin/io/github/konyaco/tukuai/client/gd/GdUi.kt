@@ -155,6 +155,11 @@ object GdUi : GameUi {
         return if (view.phase == GdPhase.PLAYING || view.phase == GdPhase.RETURN) view.turn else null
     }
 
+    override fun isActing(table: ClientTable, seat: Int): Boolean {
+        val view = table.view as? GdView ?: return false
+        return (view.phase == GdPhase.PLAYING || view.phase == GdPhase.RETURN) && view.turn == seat
+    }
+
     /** A card for a play, a bang for a bomb, a bell when someone goes out, a rustle for tributes. */
     override fun onUpdate(previous: ClientTable?, table: ClientTable) {
         val view = table.view as? GdView ?: return
