@@ -41,6 +41,9 @@ class RulesScreen(
     private var page: List<Piece> = emptyList()
     private var pageHeight = 0
     private var wasMyTurn = myTurn()
+    private var activeTabBounds: IntArray? = null
+    private var draggingPageBar = false
+    private var draggingListBar = false
 
     init {
         openGame(game)
@@ -110,45 +113,133 @@ class RulesScreen(
     private fun renderSections(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         val w = sideWidth()
         val bottom = listBottom()
-        g.fill(MARGIN, top, MARGIN + w, bottom, 0xA0101010.toInt())
+        listScroll = listScroll.coerceIn(0, maxListScroll())
+        g.fill(MARGIN - 1, top - 1, MARGIN + w + 1, bottom + 1, 0xCC000000.toInt())
+        g.fill(MARGIN, top, MARGIN + w, bottom, 0xD6181410.toInt())
+        g.fill(MARGIN, top, MARGIN + w, top + 1, 0xFFC9A44A.toInt())
         g.enableScissor(MARGIN, top, MARGIN + w, bottom)
         val hover = sectionAt(mouseX.toDouble(), mouseY.toDouble())
+        var hoverClipped: Component? = null
         sections.forEachIndexed { i, s ->
             val y = top + i * ROW - listScroll
             if (y + ROW <= top || y >= bottom) return@forEachIndexed
             when {
                 i == section -> {
-                    g.fill(MARGIN, y, MARGIN + w, y + ROW, 0x50FFD24A)
+                    g.fill(MARGIN, y, MARGIN + w, y + ROW, 0x45FFD24A)
                     g.fill(MARGIN, y, MARGIN + 2, y + ROW, 0xFFFFD24A.toInt())
                 }
                 i == hover -> g.fill(MARGIN, y, MARGIN + w, y + ROW, 0x30FFFFFF)
             }
-            val title = sectionTitle(s).string
-            val fitted = if (font.width(title) <= w - 10) title else font.plainSubstrByWidth(title, w - 10 - font.width("…")) + "…"
+            val titleComp = sectionTitle(s)
+            val title = titleComp.string
+            val truncated = font.width(title) > w - 10
+            val fitted = if (!truncated) title else font.plainSubstrByWidth(title, w - 10 - font.width("…")) + "…"
+            if (i == hover && truncated) hoverClipped = titleComp
             g.text(font, fitted, MARGIN + 6, y + (ROW - 8) / 2, if (i == section) TableScreen.YELLOW else TableScreen.WHITE, false)
         }
         g.disableScissor()
+        hoverClipped?.let { g.setTooltipForNextFrame(font, it, mouseX, mouseY) }
         val max = maxListScroll()
         if (max > 0) {
             val track = bottom - top
             val thumb = maxOf(12, track * track / (track + max))
             val thumbY = top + (track - thumb) * listScroll / max
-            g.fill(MARGIN + w - 2, thumbY, MARGIN + w, thumbY + thumb, 0xA0FFFFFF.toInt())
+            g.fill(MARGIN + w - 3, top, MARGIN + w, bottom, 0x30FFFFFF)
+            g.fill(MARGIN + w - 3, thumbY, MARGIN + w, thumbY + thumb, 0xB8FFD24A.toInt())
         }
     }
 
+    private fun jumpSection(next: Int) {
+        if (next !in sections.indices || next == section) return
+        section = next
+        scroll = 0
+        val minScroll = ((section + 1) * ROW - (listBottom() - top)).coerceAtMost(section * ROW)
+        listScroll = listScroll.coerceIn(minScroll, section * ROW).coerceAtLeast(0)
+        ClientTables.playClick()
+        rebuildWidgets()
+    }
+
+    private fun scrollPageToMouse(my: Double) {
+        val max = maxScroll()
+        if (max <= 0) return
+        val top = viewTop()
+        val track = (viewBottom() - top).coerceAtLeast(1)
+        scroll = (((my - top) / track).coerceIn(0.0, 1.0) * max).toInt()
+    }
+
+    private fun scrollListToMouse(my: Double) {
+        val max = maxListScroll()
+        if (max <= 0) return
+        val track = (listBottom() - top).coerceAtLeast(1)
+        listScroll = (((my - top) / track).coerceIn(0.0, 1.0) * max).toInt()
+    }
+
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
-        val i = sectionAt(event.x(), event.y())
-        if (i >= 0 && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-            if (i != section) {
-                section = i
-                scroll = 0
-                mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f))
-                rebuildWidgets()
+        val mx = event.x()
+        val my = event.y()
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            // Clickable "Your turn!" banner under the section list returns straight to the table.
+            if (myTurn() && mx >= MARGIN && mx < MARGIN + sideWidth() && my >= listBottom() + 2 && my < height - MARGIN) {
+                ClientTables.playClick()
+                onClose()
+                return true
             }
-            return true
+            // Interactive page scrollbar.
+            if (maxScroll() > 0 && mx >= pageRight() - 8 && mx <= pageRight() && my >= viewTop() && my <= viewBottom()) {
+                draggingPageBar = true
+                scrollPageToMouse(my)
+                return true
+            }
+            // Interactive section list scrollbar.
+            val w = sideWidth()
+            if (maxListScroll() > 0 && mx >= MARGIN + w - 6 && mx <= MARGIN + w && my >= top && my <= listBottom()) {
+                draggingListBar = true
+                scrollListToMouse(my)
+                return true
+            }
+            // Inline Prev / Next section links in the page header.
+            if (my >= top + 2 && my <= top + 18) {
+                val right = pageRight() - 6
+                val nextW = font.width("›") + 8
+                val prevW = font.width("‹") + 8
+                if (section < sections.lastIndex && mx >= right - nextW && mx <= right) {
+                    jumpSection(section + 1)
+                    return true
+                }
+                if (section > 0 && mx >= right - nextW - 4 - prevW && mx <= right - nextW - 4) {
+                    jumpSection(section - 1)
+                    return true
+                }
+            }
+            val i = sectionAt(mx, my)
+            if (i >= 0) {
+                jumpSection(i)
+                return true
+            }
         }
         return super.mouseClicked(event, doubleClick)
+    }
+
+    override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            if (draggingPageBar) {
+                scrollPageToMouse(event.y())
+                return true
+            }
+            if (draggingListBar) {
+                scrollListToMouse(event.y())
+                return true
+            }
+        }
+        return super.mouseDragged(event, dragX, dragY)
+    }
+
+    override fun mouseReleased(event: MouseButtonEvent): Boolean {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            draggingPageBar = false
+            draggingListBar = false
+        }
+        return super.mouseReleased(event)
     }
 
     override fun init() {
@@ -158,6 +249,7 @@ class RulesScreen(
         val room = width - 2 * MARGIN - 60 - 4
         val rows = if (widths.sum() + 4 * games.size <= room) listOf(games.indices.toList()) else games.indices.chunked((games.size + 1) / 2)
         top = TOP + (rows.size - 1) * TAB_ROW
+        activeTabBounds = null
         rows.forEachIndexed { row, tabs ->
             val total = tabs.sumOf { widths[it] }
             val fit = minOf(1f, (room - 4 * tabs.size).toFloat() / total)
@@ -165,11 +257,16 @@ class RulesScreen(
             for (i in tabs) {
                 val id = games[i]
                 val w = (widths[i] * fit).toInt()
-                val b = button(TableScreen.gameName(id), x, 6 + row * TAB_ROW, w) {
-                    openGame(id)
-                    rebuildWidgets()
+                val by = 6 + row * TAB_ROW
+                val selected = id == game
+                val label = TableScreen.gameName(id).let { if (selected) it.copy().withColor(TableScreen.GOLD and 0xFFFFFF) else it }
+                button(label, x, by, w) {
+                    if (id != game) {
+                        openGame(id)
+                        rebuildWidgets()
+                    }
                 }
-                b.active = id != game
+                if (selected) activeTabBounds = intArrayOf(x, by, w, 20)
                 x += w + 4
             }
         }
@@ -325,12 +422,16 @@ class RulesScreen(
         val count = block.groups.sumOf { it.size }.coerceAtLeast(1)
         val tileScale = minOf(scale, (room - gaps).toFloat() / count / CardArt.WIDTH)
         val tileW = MjArt.width(tileScale)
-        val cardH = (CardArt.HEIGHT * scale).toInt()
+        val tileH = MjArt.height(tileScale)
         var x = left
         block.groups.forEachIndexed { i, group ->
             if (i > 0) {
                 val gap = gap(block)
-                if (block.follows == true) g.centeredText(font, Component.literal("→"), x - gap / 2, top + cardH / 2 - 4, TableScreen.GREEN)
+                when (block.follows) {
+                    true -> g.centeredText(font, Component.literal("→"), x - gap / 2, top + tileH / 2 - 4, TableScreen.GREEN)
+                    false -> g.centeredText(font, Component.literal("✗"), x - gap / 2, top + tileH / 2 - 4, TableScreen.RED)
+                    null -> {}
+                }
             }
             for (tile in group) {
                 MjArt.draw(g, tile as Tile, x, top, tileScale)
@@ -353,10 +454,22 @@ class RulesScreen(
     override fun extractRenderState(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
         val left = pageLeft()
         val right = pageRight()
-        g.fill(left - 6, top, right, height - MARGIN, 0xC0101010.toInt())
+        g.fill(left - 7, top - 1, right + 1, height - MARGIN + 1, 0xCC000000.toInt())
+        g.fill(left - 6, top, right, height - MARGIN, 0xE0181410.toInt())
+        g.fill(left - 6, top, right, top + 1, 0xFFC9A44A.toInt())
         sections.getOrNull(section)?.let { s ->
             g.text(font, sectionTitle(s), left, top + 6, TableScreen.YELLOW, true)
-            g.fill(left, top + 17, right - 6, top + 18, 0x60FFFFFF)
+            // Quiet prev/next section arrows at the right of the header.
+            val hr = right - 6
+            val nextW = font.width("›") + 8
+            val prevW = font.width("‹") + 8
+            val hasNext = section < sections.lastIndex
+            val hasPrev = section > 0
+            val nextHover = hasNext && mouseX in (hr - nextW)..hr && mouseY in (top + 2)..(top + 18)
+            val prevHover = hasPrev && mouseX in (hr - nextW - 4 - prevW)..(hr - nextW - 4) && mouseY in (top + 2)..(top + 18)
+            g.text(font, "›", hr - nextW + 4, top + 6, if (nextHover) TableScreen.GOLD else if (hasNext) TableScreen.WHITE else 0xFF555555.toInt(), false)
+            g.text(font, "‹", hr - nextW - 4 - prevW + 4, top + 6, if (prevHover) TableScreen.GOLD else if (hasPrev) TableScreen.WHITE else 0xFF555555.toInt(), false)
+            g.fill(left, top + 17, right - 6, top + 18, 0x38C9A44A)
         }
         val top = viewTop()
         val bottom = viewBottom()
@@ -372,23 +485,30 @@ class RulesScreen(
             val track = bottom - top
             val thumb = maxOf(16, track * track / (track + max))
             val thumbY = top + (track - thumb) * scroll / max
-            g.fill(right - 5, top, right - 3, bottom, 0x40FFFFFF)
-            g.fill(right - 5, thumbY, right - 3, thumbY + thumb, 0xC0FFFFFF.toInt())
+            g.fill(right - 6, top, right - 3, bottom, 0x30FFFFFF)
+            g.fill(right - 6, thumbY, right - 3, thumbY + thumb, 0xC8FFD24A.toInt())
         }
         if (myTurn()) {
-            // Under the list of sections, which leaves room for it.
-            val lines = font.split(Component.translatable("tukuai.guide.your_turn"), sideWidth()).take(2)
-            val y0 = listBottom() + 4
-            lines.forEachIndexed { i, line -> g.text(font, line, MARGIN, y0 + i * LINE, TableScreen.YELLOW, true) }
+            // Clickable warm-gold banner under the list of sections to return straight to the table.
+            val y0 = listBottom() + 3
+            val y1 = height - MARGIN
+            val hoverTurn = mouseX in MARGIN until MARGIN + sideWidth() && mouseY in y0 until y1
+            g.fill(MARGIN, y0, MARGIN + sideWidth(), y1, if (hoverTurn) 0x80806020.toInt() else 0x505C4618)
+            g.fill(MARGIN, y0, MARGIN + sideWidth(), y0 + 1, TableScreen.GOLD)
+            val lines = font.split(Component.translatable("tukuai.guide.your_turn"), sideWidth() - 6).take(2)
+            lines.forEachIndexed { i, line -> g.text(font, line, MARGIN + 3, y0 + 3 + i * LINE, TableScreen.YELLOW, true) }
         }
         renderSections(g, mouseX, mouseY)
         super.extractRenderState(g, mouseX, mouseY, partialTick)
+        activeTabBounds?.let { (tx, ty, tw, th) ->
+            g.fill(tx + 1, ty + th - 2, tx + tw - 1, ty + th, TableScreen.GOLD)
+        }
     }
 
     private fun myTurn(): Boolean {
         val t = table() ?: return false
         val you = t.snapshot.you ?: return false
-        return t.snapshot.status == TableStatus.PLAYING && t.ui?.turnSeat(t) == you
+        return t.snapshot.status == TableStatus.PLAYING && t.ui?.isActing(t, you) == true
     }
 
     override fun tick() {
@@ -423,17 +543,11 @@ class RulesScreen(
             InputConstants.KEY_HOME -> scroll = 0
             InputConstants.KEY_END -> scroll = maxScroll()
             InputConstants.KEY_LEFT, InputConstants.KEY_RIGHT -> {
-                val next = section + if (event.key() == InputConstants.KEY_LEFT) -1 else 1
-                if (next in sections.indices) {
-                    section = next
-                    scroll = 0
-                    val minScroll = ((section + 1) * ROW - (listBottom() - top)).coerceAtMost(section * ROW)
-                    listScroll = listScroll.coerceIn(minScroll, section * ROW).coerceAtLeast(0)
-                    rebuildWidgets()
-                }
+                jumpSection(section + if (event.key() == InputConstants.KEY_LEFT) -1 else 1)
             }
             InputConstants.KEY_TAB -> if (games.size > 1) {
                 openGame(games[(games.indexOf(game) + 1).mod(games.size)])
+                ClientTables.playClick()
                 rebuildWidgets()
             }
             else -> return super.keyPressed(event)
