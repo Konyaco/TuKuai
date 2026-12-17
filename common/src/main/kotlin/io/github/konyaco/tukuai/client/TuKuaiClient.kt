@@ -5,6 +5,7 @@ import io.github.konyaco.tukuai.client.bluff.BluffUi
 import io.github.konyaco.tukuai.client.cave.CaveUi
 import io.github.konyaco.tukuai.client.ddz.DdzUi
 import io.github.konyaco.tukuai.client.gd.GdUi
+import io.github.konyaco.tukuai.client.holdem.HoldemUi
 import io.github.konyaco.tukuai.client.mahjong.GbUi
 import io.github.konyaco.tukuai.client.mahjong.MjUi
 import io.github.konyaco.tukuai.client.mahjong.RcUi
@@ -31,6 +32,7 @@ object TuKuaiClient {
         GameUis.register(PdkUi)
         GameUis.register(GdUi)
         GameUis.register(BluffUi)
+        GameUis.register(HoldemUi)
         GameUis.register(CaveUi)
         GameUis.register(MjUi)
         GameUis.register(GbUi)

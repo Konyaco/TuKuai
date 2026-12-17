@@ -433,17 +433,21 @@ class RulesScreen(
         }
         val headLines = font.split(head, innerW)
         val descLines = font.split(Component.translatable(entry.text), innerW)
-        val hasTiles = entry.groups.isNotEmpty()
-        val exampleBlock = if (hasTiles) GuideBlock.Example(null, null, entry.groups) else null
-        val tileH = if (exampleBlock != null) {
-            val gaps = (entry.groups.size - 1) * 5
-            val count = entry.groups.sumOf { it.size }.coerceAtLeast(1)
-            val tileScale = minOf(0.62f, (innerW - gaps).toFloat() / count / CardArt.WIDTH)
-            MjArt.height(tileScale) + 4
+        val hasVisual = entry.groups.isNotEmpty()
+        val isTileGroup = entry.groups.firstOrNull()?.firstOrNull() is Tile
+        val visualH = if (hasVisual) {
+            if (isTileGroup) {
+                val gaps = (entry.groups.size - 1) * 5
+                val count = entry.groups.sumOf { it.size }.coerceAtLeast(1)
+                val tileScale = minOf(0.62f, (innerW - gaps).toFloat() / count / CardArt.WIDTH)
+                MjArt.height(tileScale) + 4
+            } else {
+                (CardArt.HEIGHT * 0.72f).toInt() + 4
+            }
         } else {
             0
         }
-        val totalH = headLines.size * LINE + descLines.size * LINE + tileH + 7
+        val totalH = headLines.size * LINE + descLines.size * LINE + visualH + 7
         return Piece(totalH) { g, x, y, _ ->
             if (indent > 0) g.fill(x + 3, y, x + 4, y + totalH, 0x45C9A44A)
             var cy = y + 1
@@ -453,10 +457,28 @@ class RulesScreen(
                 g.text(font, line, x + indent, cy + i * LINE, 0xFFE6E0D6.toInt(), false)
             }
             cy += descLines.size * LINE
-            if (exampleBlock != null) {
-                drawCompactTiles(g, entry.groups, x + indent, cy + 2, innerW)
+            if (hasVisual) {
+                if (isTileGroup) {
+                    drawCompactTiles(g, entry.groups, x + indent, cy + 2, innerW)
+                } else {
+                    drawCompactCards(g, entry.groups, x + indent, cy + 2, innerW)
+                }
             }
             g.fill(x + indent, y + totalH - 2, x + w - 2, y + totalH - 1, 0x1EFFFFFF)
+        }
+    }
+
+    private fun drawCompactCards(g: GuiGraphicsExtractor, groups: List<List<Any>>, left: Int, top: Int, room: Int) {
+        val scale = 0.72f
+        val cw = (CardArt.WIDTH * scale).toInt()
+        val gap = 4
+        var x = left
+        groups.forEachIndexed { i, group ->
+            if (i > 0) x += 8
+            group.forEachIndexed { j, card ->
+                sprite(card)?.let { CardArt.draw(g, it, x + j * (cw + gap), top, scale) }
+            }
+            x += group.size * (cw + gap)
         }
     }
 

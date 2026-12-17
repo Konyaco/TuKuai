@@ -26,6 +26,10 @@ import io.github.konyaco.tukuai.engine.cave.CaveView
 import io.github.konyaco.tukuai.engine.core.BotLevel
 import io.github.konyaco.tukuai.engine.guandan.GdPhase
 import io.github.konyaco.tukuai.engine.guandan.GdView
+import io.github.konyaco.tukuai.engine.holdem.HoldemAction
+import io.github.konyaco.tukuai.engine.holdem.HoldemCodecs
+import io.github.konyaco.tukuai.engine.holdem.HoldemPhase
+import io.github.konyaco.tukuai.engine.holdem.HoldemView
 import io.github.konyaco.tukuai.engine.mahjong.guobiao.GbAction
 import io.github.konyaco.tukuai.engine.mahjong.guobiao.GbCodecs
 import io.github.konyaco.tukuai.engine.mahjong.guobiao.GbPhase
@@ -103,6 +107,7 @@ class TuKuaiClientGameTest : FabricClientGameTest {
         if (only == "riichi") return onlyGame(context) { server, table -> playRiichi(context, server, table) }
         if (only == "guobiao") return onlyGame(context) { server, table -> playGuobiao(context, server, table) }
         if (only == "cave") return onlyGame(context) { server, table -> playCave(context, server, table) }
+        if (only == "holdem") return onlyGame(context) { server, table -> playHoldem(context, server, table) }
         if (only == "chair") return chairs(context)
         if (only != null && only != "game") return
         context.worldBuilder().create().use { world ->
@@ -651,6 +656,113 @@ class TuKuaiClientGameTest : FabricClientGameTest {
         }
         context.waitTicks(5)
         shot(context, "cave-9-replay")
+        context.setScreen { null }
+        act(server, table, TableOp.AUTO, 0)
+    }
+
+    /**
+     * Switches the table to Texas Hold'em for four and plays a full match: lobby, rulebook
+     * (collapsible 10-rank hand chart), pre-flop & flop betting UI, 3D immersive community board,
+     * showdown hand-over card, final match settlement, and replay.
+     */
+    private fun playHoldem(context: ClientGameTestContext, server: TestServerContext, table: BlockPos) {
+        context.setScreen { null }
+        act(server, table, TableOp.GAME, text = "holdem")
+        repeat(3) { act(server, table, TableOp.ADD_BOT, -1, BotLevel.entries[it].ordinal) }
+        context.waitFor({ ClientTables[table]?.snapshot?.let { it.gameId == "holdem" && it.seats.size == 4 && it.seats.all { s -> s.occupant != null } } == true }, 100)
+        context.setScreen { TableScreen(table) }
+        context.waitTicks(10)
+        shot(context, "holdem-1-lobby")
+        readRules(context, "holdem", "ranks")
+
+        context.setScreen { null }
+        act(server, table, TableOp.START)
+        context.waitFor({ ClientTables[table]?.snapshot?.let { it.gameId == "holdem" && it.status == TableStatus.PLAYING } == true }, 200)
+        val holdem = { ClientTables[table]?.view as? HoldemView }
+
+        // Wait until our first turn pre-flop, take 2D screenshot, then call/check until the flop arrives.
+        context.setScreen { TableScreen(table) }
+        context.waitFor({ holdem()?.let { it.isMyTurn || it.phase == HoldemPhase.HAND_OVER || it.finished } == true }, 2400)
+        context.waitTicks(8)
+        shot(context, "holdem-2-screen-preflop")
+
+        var tries = 0
+        while (true) {
+            context.waitFor({ holdem()?.let { it.isMyTurn || it.finished } == true }, 2400)
+            val v = holdem()!!
+            if (v.finished) break
+            if (v.phase == HoldemPhase.HAND_OVER) {
+                context.waitTicks(8)
+                shot(context, "holdem-6-showdown")
+                act(server, table, TableOp.ACT, data = HoldemCodecs.ACTION.encode(HoldemAction.NextHand))
+                context.waitFor({ holdem()?.let { it.handNumber > v.handNumber || it.finished } == true }, 400)
+                continue
+            }
+            if (v.phase == HoldemPhase.FLOP || v.phase == HoldemPhase.TURN || v.phase == HoldemPhase.RIVER) {
+                context.waitTicks(8)
+                shot(context, "holdem-3-screen-flop")
+                context.runOnClient<RuntimeException> { ClientConfig.immersive = true }
+                context.setScreen { TableScreen(table) }
+                context.input.lookAt(table)
+                context.waitTicks(14)
+                shot(context, "holdem-4-immersive-flop")
+                context.setScreen { null }
+                context.waitTicks(8)
+                shot(context, "holdem-5-world-flop")
+                context.runOnClient<RuntimeException> { ClientConfig.immersive = false }
+                context.setScreen { TableScreen(table) }
+                break
+            }
+            check(++tries < 40) { "Never reached flop in Hold'em test" }
+            val action = if (v.toCall(0) == 0) HoldemAction.Check else HoldemAction.Call
+            val step = ClientTables[table]!!.snapshot.step
+            act(server, table, TableOp.ACT, data = HoldemCodecs.ACTION.encode(action))
+            context.waitFor({ (ClientTables[table]?.snapshot?.step ?: step) != step }, 100)
+        }
+
+        // Play to showdown on this hand so we definitely capture the showdown card, then auto-finish match.
+        var showdownShot = false
+        var steps = 0
+        while (true) {
+            context.waitFor({ holdem()?.let { it.isMyTurn || it.finished } == true }, 2400)
+            val v = holdem()!!
+            if (v.finished) break
+            if (v.phase == HoldemPhase.HAND_OVER) {
+                if (!showdownShot) {
+                    context.waitTicks(8)
+                    shot(context, "holdem-6-showdown")
+                    showdownShot = true
+                }
+                break
+            }
+            check(++steps < 60) { "Hand did not reach showdown" }
+            val action = if (v.toCall(0) == 0) HoldemAction.Check else HoldemAction.Call
+            val step = ClientTables[table]!!.snapshot.step
+            act(server, table, TableOp.ACT, data = HoldemCodecs.ACTION.encode(action))
+            context.waitFor({ (ClientTables[table]?.snapshot?.step ?: step) != step }, 100)
+        }
+
+        act(server, table, TableOp.AUTO, 1)
+        var waited = 0
+        while (status(server, table) != TableStatus.FINISHED) {
+            check(waited < 12000) { "The Hold'em match did not finish" }
+            context.waitTicks(10)
+            waited += 10
+        }
+        context.waitFor({ holdem()?.finished == true }, 200)
+        context.setScreen { TableScreen(table) }
+        context.waitTicks(10)
+        shot(context, "holdem-7-result")
+
+        act(server, table, TableOp.REPLAY)
+        context.waitFor({ it.screen is ReplayScreen }, 100)
+        context.runOnClient<RuntimeException> {
+            val replay = it.screen as ReplayScreen
+            replay.pause()
+            replay.seek(replay.total / 2)
+        }
+        context.waitTicks(5)
+        shot(context, "holdem-8-replay")
         context.setScreen { null }
         act(server, table, TableOp.AUTO, 0)
     }
