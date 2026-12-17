@@ -2,6 +2,7 @@ package io.github.konyaco.tukuai.client.mahjong
 
 import com.mojang.blaze3d.platform.InputConstants
 import io.github.konyaco.tukuai.client.ClientTable
+import io.github.konyaco.tukuai.client.ClientTables
 import io.github.konyaco.tukuai.client.PanelHost
 import io.github.konyaco.tukuai.client.PanelText
 import io.github.konyaco.tukuai.client.TableScreen
@@ -46,7 +47,11 @@ class MjPanel(host: PanelHost) : MjPanelBase<ScView>(host) {
 
     override fun showingResult(view: ScView): Boolean = view.finished
 
-    override fun markColor(view: ScView, tile: Tile): Int = if (tile.suit == view.myVoid) VOID_MARK else 0
+    override fun markColor(view: ScView, tile: Tile): Int = when {
+        tile.suit == view.myVoid -> VOID_MARK
+        view.phase == ScPhase.VOID && tile in view.got -> GOT_MARK
+        else -> 0
+    }
 
     // ---- Passing three tiles on ----------------------------------------------------------------
 
@@ -58,10 +63,12 @@ class MjPanel(host: PanelHost) : MjPanelBase<ScView>(host) {
         val tile = held.getOrNull(index)?.first ?: return false
         if (index in selected) {
             selected.remove(index)
+            ClientTables.playClick(0.95f)
         } else {
             if (selected.any { held[it].first.suit != tile.suit }) selected.clear()
             if (selected.size >= 3) selected.removeAt(0)
             selected += index
+            ClientTables.playClick(1.25f)
         }
         screen.refresh()
         return true
@@ -80,6 +87,7 @@ class MjPanel(host: PanelHost) : MjPanelBase<ScView>(host) {
         val view = view(table)
         if (view != null && view.phase == ScPhase.SWAP && asked(table, view)) {
             when (key) {
+                InputConstants.KEY_ESCAPE -> return clearSelection()
                 InputConstants.KEY_H -> hintSwap(view)
                 InputConstants.KEY_SPACE, InputConstants.KEY_RETURN -> {
                     val picked = pickedTiles(view)
@@ -93,7 +101,15 @@ class MjPanel(host: PanelHost) : MjPanelBase<ScView>(host) {
     }
 
     override fun onEnter(view: ScView) {
-        if (view.phase == ScPhase.CLAIM || view.phase == ScPhase.ROB) send(ScAction.Pass)
+        if ((view.phase == ScPhase.CLAIM || view.phase == ScPhase.ROB) && ClaimKind.WIN !in view.options) {
+            send(ScAction.Pass)
+        }
+    }
+
+    override fun onPassKey(view: ScView): Boolean {
+        if (view.phase != ScPhase.CLAIM && view.phase != ScPhase.ROB) return false
+        send(ScAction.Pass)
+        return true
     }
 
     // ---- Buttons and words ---------------------------------------------------------------------
@@ -103,8 +119,10 @@ class MjPanel(host: PanelHost) : MjPanelBase<ScView>(host) {
         when (view.phase) {
             ScPhase.SWAP -> {
                 val picked = pickedTiles(view)
-                out += Btn(Component.translatable("tukuai.ddz.hint")) { hintSwap(view) }
-                out += Btn(Component.translatable("tukuai.mahjong.pass_on"), SichuanMahjong.swapProblem(view.hand, picked) == null) { send(ScAction.Swap(picked)) }
+                val ok = SichuanMahjong.swapProblem(view.hand, picked) == null
+                out += Btn(Component.translatable("tukuai.ddz.hint"), tip = Component.translatable("tukuai.tip.hint")) { hintSwap(view) }
+                val tip = if (!ok) Component.translatable("tukuai.mahjong.note.swap") else null
+                out += Btn(Component.translatable("tukuai.mahjong.pass_on"), active = ok, tip = tip) { send(ScAction.Swap(picked)) }
             }
             ScPhase.VOID -> {
                 val suggestion = ScBot(BotLevel.NORMAL, 0).voidSuit(view.hand)
@@ -115,15 +133,16 @@ class MjPanel(host: PanelHost) : MjPanelBase<ScView>(host) {
                 }
             }
             ScPhase.PLAY -> {
-                if (view.canWin) out += Btn(Component.translatable("tukuai.mahjong.win")) { send(ScAction.Win) }
+                if (view.canWin) out += Btn(Component.translatable("tukuai.mahjong.win"), highlight = true) { send(ScAction.Win) }
                 for (tile in view.kongs) out += Btn(Component.translatable("tukuai.mahjong.kong_tile", MjText.tile(tile))) { send(ScAction.Kong(tile)) }
-                out += Btn(Component.translatable("tukuai.ddz.hint")) { hint(view) }
+                out += Btn(Component.translatable("tukuai.ddz.hint"), tip = Component.translatable("tukuai.tip.hint")) { hint(view) }
                 val pick = pickedTiles(view).singleOrNull()
-                out += Btn(Component.translatable("tukuai.mahjong.discard"), pick != null && pick in view.discardable) { pick?.let { send(ScAction.Discard(it)) } }
+                val ok = pick != null && pick in view.discardable
+                out += Btn(Component.translatable("tukuai.mahjong.discard"), active = ok, tip = if (!ok) Component.translatable("tukuai.mahjong.note.discard") else null) { pick?.let { send(ScAction.Discard(it)) } }
             }
             ScPhase.CLAIM, ScPhase.ROB -> {
                 val tile = view.claimTile ?: return out
-                if (ClaimKind.WIN in view.options) out += Btn(Component.translatable("tukuai.mahjong.win")) { send(ScAction.Win) }
+                if (ClaimKind.WIN in view.options) out += Btn(Component.translatable("tukuai.mahjong.win"), highlight = true) { send(ScAction.Win) }
                 if (ClaimKind.KONG in view.options) out += Btn(Component.translatable("tukuai.mahjong.kong")) { send(ScAction.Kong(tile)) }
                 if (ClaimKind.PUNG in view.options) out += Btn(Component.translatable("tukuai.mahjong.pung")) { send(ScAction.Pung) }
                 out += Btn(Component.translatable("tukuai.ddz.pass")) { send(ScAction.Pass) }
@@ -164,7 +183,10 @@ class MjPanel(host: PanelHost) : MjPanelBase<ScView>(host) {
     override fun badge(view: ScView, seat: Seat): Component? {
         val parts = ArrayList<Component>()
         view.winOf(seat)?.let { parts += Component.translatable("tukuai.mahjong.won_place", view.wins.indexOf(it) + 1) }
-        view.voids[seat]?.let { parts += Component.translatable("tukuai.mahjong.void_badge", Component.translatable(MjArt.suitKey(it))) }
+        view.voids[seat]?.let {
+            parts += Component.translatable("tukuai.mahjong.void_badge", Component.translatable(MjArt.suitKey(it)))
+                .withColor(MjArt.suitColor(it) and 0xFFFFFF)
+        }
         if ((view.phase == ScPhase.SWAP || view.phase == ScPhase.VOID) && view.picked[seat] && seat != view.seat) parts += Component.literal("✔")
         if (seat == view.dealer) parts += Component.translatable("tukuai.mahjong.dealer_short")
         if (parts.isEmpty()) return null
@@ -216,7 +238,7 @@ class MjPanel(host: PanelHost) : MjPanelBase<ScView>(host) {
         val w = minOf(380, width - 16)
         val x = width / 2 - w / 2
         val top = RESULT_Y
-        g.fill(x, top, x + w, resultBottom(), 0xF0101010.toInt())
+        PanelText.resultBox(g, x, top, x + w, resultBottom())
         val title = if (view.wins.isEmpty()) Component.translatable("tukuai.mahjong.nobody_won") else Component.translatable("tukuai.mahjong.over")
         g.centeredText(font, title, width / 2, top + 6, TableScreen.YELLOW)
         val me = table.snapshot.you
@@ -247,6 +269,7 @@ class MjPanel(host: PanelHost) : MjPanelBase<ScView>(host) {
 
     private companion object {
         const val VOID_MARK = 0xFFE04040.toInt()
+        const val GOT_MARK = 0xFF48D0FF.toInt()
         const val RESULT_Y = 62
         const val RESULT_ROW = 28
     }

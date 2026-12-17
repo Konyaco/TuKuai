@@ -1,12 +1,14 @@
 package io.github.konyaco.tukuai.client.mahjong
 
 import com.mojang.blaze3d.platform.InputConstants
-import io.github.konyaco.tukuai.client.ClientConfig
 import io.github.konyaco.tukuai.client.ClientTable
+import io.github.konyaco.tukuai.client.ClientTables
 import io.github.konyaco.tukuai.client.GamePanel
 import io.github.konyaco.tukuai.client.PanelHost
 import io.github.konyaco.tukuai.client.PanelText
+import io.github.konyaco.tukuai.client.Scoreboard
 import io.github.konyaco.tukuai.client.TableCard
+import io.github.konyaco.tukuai.client.TablePointer
 import io.github.konyaco.tukuai.client.TableScreen
 import io.github.konyaco.tukuai.compat.*
 import io.github.konyaco.tukuai.engine.core.Seat
@@ -17,6 +19,7 @@ import io.github.konyaco.tukuai.engine.mahjong.Tile
 import io.github.konyaco.tukuai.engine.mahjong.Tiles
 import io.github.konyaco.tukuai.table.TableStatus
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvents
@@ -54,6 +57,9 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
     /** Whether it is this player's move. */
     protected abstract fun isMyTurn(view: V): Boolean
 
+    /** Whether [seat] is currently asked to act (covers simultaneous phases). */
+    protected open fun isSeatActing(view: V, seat: Seat): Boolean = view.toAct == seat
+
     /** On this player's turn with a full hand: may they discard now, and which tiles. */
     protected abstract fun discarding(view: V): Boolean
 
@@ -79,6 +85,18 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
     /** What the hand of [concealed] tiles (one short of complete) waits on, or empty when it is not ready. */
     protected abstract fun waitHints(view: V, concealed: List<Tile>): List<WaitHint>
 
+    /** Wait hints when previewing discarding [discarded] to leave [concealed]; override to include self-discard furiten. */
+    protected open fun waitHintsAfterDiscard(view: V, discarded: Tile, concealed: List<Tile>): List<WaitHint> = waitHints(view, concealed)
+
+    /** Called on right-click or Esc when nothing is selected, or after clearing selection (e.g. exit Riichi mode). */
+    protected open fun onCancel(): Boolean = false
+
+    /** Optional auto-selection right after a new turn step begins (e.g. post-Riichi tsumogiri). */
+    protected open fun onNewStep(view: V) {}
+
+    /** Explicit Pass shortcut (X / P) during claim windows. */
+    protected open fun onPassKey(view: V): Boolean = false
+
     /** Whether the hand or game is over, so the result takes the middle of the screen. */
     protected abstract fun showingResult(view: V): Boolean
 
@@ -90,8 +108,14 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
     /** The tile the computer would discard, for the hint. */
     protected abstract fun hintTile(view: V): Tile?
 
-    /** A button: its text, whether it may be pressed, and what it does. */
-    data class Btn(val text: Component, val active: Boolean = true, val press: () -> Unit)
+    /** A button: its text, whether it may be pressed, optional gold highlight, optional tooltip, and what it does. */
+    data class Btn(
+        val text: Component,
+        val active: Boolean = true,
+        val highlight: Boolean = false,
+        val tip: Component? = null,
+        val press: () -> Unit,
+    )
 
     protected fun live(table: ClientTable) = screen.interactive && table.snapshot.status == TableStatus.PLAYING
 
@@ -110,6 +134,11 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
     private var discardHints: Map<Tile, List<WaitHint>> = emptyMap()
     private var waitingHints: List<WaitHint> = emptyList()
 
+    /** Forces wait hints to be recomputed on the next frame (e.g. when toggling Riichi mode). */
+    protected fun invalidateHints() {
+        hintsFor = null
+    }
+
     /** Works out, once for each new view, what the hand waits on and what each discard would leave. */
     private fun hints(view: V) {
         if (hintsFor === view) return
@@ -122,7 +151,7 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
         }
         waitingHints = if (view.hand.size % 3 == 1) waitHints(view, view.hand) else emptyList()
         discardHints = if (view.hand.size % 3 == 2) {
-            view.hand.distinct().associateWith { waitHints(view, Tiles.minus(view.hand, listOf(it))) }.filterValues { it.isNotEmpty() }
+            view.hand.distinct().associateWith { waitHintsAfterDiscard(view, it, Tiles.minus(view.hand, listOf(it))) }.filterValues { it.isNotEmpty() }
         } else emptyMap()
     }
 
@@ -140,6 +169,7 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
         if (s.step != lastStep) {
             lastStep = s.step
             selected.clear()
+            onNewStep(view)
         }
         if (!screen.interactive) return
         val myTurn = asked(table, view)
@@ -159,13 +189,16 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
     /** Buttons side by side: on the right over the hand, or centred in the immersive view. */
     protected fun row(y: Int, buttons: List<Btn>, w: Int = 52) {
         if (buttons.isEmpty()) return
-        val gap = 4
-        val widths = buttons.map { maxOf(w, font.width(it.text) + 12) }
+        val gap = if (buttons.size >= 5) 3 else 4
+        val minW = if (buttons.size >= 5) 38 else w
+        val widths = buttons.map { maxOf(minW, font.width(it.text) + 10) }
         val total = widths.sum() + gap * (buttons.size - 1)
-        var x = if (screen.inWorld) (width - total) / 2 else width - MARGIN - total
+        var x = if (screen.inWorld) (width - total) / 2 else maxOf(MARGIN, width - MARGIN - total)
         buttonsLeft = x
         buttons.forEachIndexed { i, b ->
-            screen.button(b.text, x, y, widths[i], b.active) { b.press() }
+            val label = if (b.highlight && b.active) b.text.copy().withColor(TableScreen.GOLD and 0xFFFFFF) else b.text
+            val widget = screen.button(label, x, y, widths[i], b.active) { b.press() }
+            b.tip?.let { widget.setTooltip(Tooltip.create(it)) }
             x += widths[i] + gap
         }
     }
@@ -228,26 +261,45 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
     protected open fun pick(table: ClientTable, view: V, index: Int): Boolean {
         if (!asked(table, view) || !discarding(view)) return false
         val tile = held(view).getOrNull(index)?.first ?: return false
-        if (index in selected && canDiscard(view, tile)) {
+        if (!canDiscard(view, tile)) {
+            ClientTables.playClick(0.7f)
+            return true
+        }
+        if (index in selected) {
             discard(view, tile)
             selected.clear()
         } else {
             selected.clear()
             selected += index
+            ClientTables.playClick(1.25f)
         }
         screen.refresh()
         return true
     }
 
+    protected fun clearSelection(): Boolean {
+        val had = selected.isNotEmpty()
+        selected.clear()
+        val canceled = onCancel()
+        if (had || canceled) {
+            ClientTables.playClick(0.9f)
+            screen.refresh()
+            return true
+        }
+        return false
+    }
+
     override fun mouseClicked(table: ClientTable, x: Double, y: Double, button: Int): Boolean {
-        if (!screen.interactive || screen.inWorld || button != InputConstants.MOUSE_BUTTON_LEFT) return false
+        if (!screen.interactive) return false
+        if (button == InputConstants.MOUSE_BUTTON_RIGHT) return clearSelection()
+        if (screen.inWorld || button != InputConstants.MOUSE_BUTTON_LEFT) return false
         val view = view(table) ?: return false
         val me = view.seat ?: return false
         if (showingResult(view)) return false
         val top = handY() - RAISE
-        if (y < top || y > height) return false
+        if (y < top || y > height) return clearSelection()
         val w = MjArt.width(HAND_SCALE)
-        val hit = handSlots(view, me).firstOrNull { (_, left) -> x >= left && x < left + w } ?: return false
+        val hit = handSlots(view, me).firstOrNull { (_, left) -> x >= left && x < left + w } ?: return clearSelection()
         return pick(table, view, hit.first)
     }
 
@@ -268,16 +320,32 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
 
     override fun keyPressed(table: ClientTable, key: Int): Boolean {
         val view = view(table) ?: return false
+        if (key == InputConstants.KEY_ESCAPE) return clearSelection()
         if (!asked(table, view)) return false
         return when (key) {
             InputConstants.KEY_SPACE, InputConstants.KEY_RETURN -> {
                 if (discarding(view)) pickedTiles(view).singleOrNull()?.takeIf { canDiscard(view, it) }?.let { discard(view, it) } else onEnter(view)
                 true
             }
+            InputConstants.KEY_LEFT, InputConstants.KEY_RIGHT -> {
+                if (!discarding(view)) return false
+                val held = held(view)
+                val valid = held.indices.filter { canDiscard(view, held[it].first) }
+                if (valid.isEmpty()) return false
+                val cur = selected.singleOrNull()?.let { valid.indexOf(it) } ?: -1
+                val step = if (key == InputConstants.KEY_RIGHT) 1 else -1
+                val next = if (cur < 0) (if (step > 0) 0 else valid.lastIndex) else (cur + step).mod(valid.size)
+                selected.clear()
+                selected += valid[next]
+                ClientTables.playClick(1.25f)
+                screen.refresh()
+                true
+            }
             InputConstants.KEY_H -> {
                 if (discarding(view)) hint(view)
                 true
             }
+            InputConstants.KEY_X, InputConstants.KEY_P -> onPassKey(view)
             else -> false
         }
     }
@@ -297,24 +365,29 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
     override fun render(g: GuiGraphicsExtractor, table: ClientTable, mouseX: Int, mouseY: Int) {
         val view = view(table) ?: return
         val me = table.snapshot.you ?: view.seat ?: 0
-        PanelText.title(g, table, screen.interactive, width)
+        val scoreBottom = if (screen.interactive) Scoreboard.render(g, table) else {
+            PanelText.title(g, table, false, width)
+            18
+        }
         if (showingResult(view)) {
             renderResult(g, table, view)
             return
         }
         hints(view)
+        val matchTile = focused(view, mouseX, mouseY, me)
         val box = renderCentre(g, table, view)
         if (!screen.inWorld) {
-            renderPond(g, view, me, box, Side.BOTTOM)
-            renderPond(g, view, (me + 1) % 4, box, Side.RIGHT)
-            renderPond(g, view, (me + 2) % 4, box, Side.TOP)
-            renderPond(g, view, (me + 3) % 4, box, Side.LEFT)
+            renderPond(g, view, me, box, Side.BOTTOM, matchTile)
+            renderPond(g, view, (me + 1) % 4, box, Side.RIGHT, matchTile)
+            renderPond(g, view, (me + 2) % 4, box, Side.TOP, matchTile)
+            renderPond(g, view, (me + 3) % 4, box, Side.LEFT, matchTile)
         }
-        renderTag(g, table, view, (me + 3) % 4, Side.LEFT, box)
-        renderTag(g, table, view, (me + 2) % 4, Side.TOP, box)
-        renderTag(g, table, view, (me + 1) % 4, Side.RIGHT, box)
-        renderPrompt(g, table, view)
-        renderSelf(g, table, view, me, mouseX, mouseY)
+        val leftTagY = maxOf(SIDE_TAG_Y, scoreBottom + 4)
+        renderTag(g, table, view, (me + 3) % 4, Side.LEFT, box, leftTagY, matchTile)
+        renderTag(g, table, view, (me + 2) % 4, Side.TOP, box, TOP_BOX_Y, matchTile)
+        renderTag(g, table, view, (me + 1) % 4, Side.RIGHT, box, SIDE_TAG_Y, matchTile)
+        renderPrompt(g, table, view, box)
+        renderSelf(g, table, view, me, mouseX, mouseY, matchTile)
         renderExtra(g, table, view)
     }
 
@@ -354,8 +427,8 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
         val cx = if (screen.inWorld) width / 2 - 24 else width / 2
         val cy = if (screen.inWorld) TOP_BOX_Y + h / 2 else (TOP_LIMIT + tableBottom()) / 2
         val box = Box(cx - w / 2, cy - h / 2, cx + (w + 1) / 2, cy + (h + 1) / 2)
-        g.fill(box.left, box.top, box.right, box.bottom, 0xC0101418.toInt())
-        frame(g, box.left, box.top, box.right - box.left, box.bottom - box.top, 0x60FFD24A)
+        g.fill(box.left, box.top, box.right, box.bottom, 0xCC181410.toInt())
+        frame(g, box.left, box.top, box.right - box.left, box.bottom - box.top, 0x80C9A44A.toInt())
         var y = box.top + 4
         for ((i, line) in lines.withIndex()) {
             g.centeredText(font, line, cx, y, if (i == 0) TableScreen.YELLOW else TableScreen.WHITE)
@@ -374,7 +447,7 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
      * above it with the rows growing upwards, the others beside it. Rows squeeze together when
      * there are more than the room allows.
      */
-    private fun renderPond(g: GuiGraphicsExtractor, view: V, seat: Seat, box: Box, side: Side) {
+    private fun renderPond(g: GuiGraphicsExtractor, view: V, seat: Seat, box: Box, side: Side, matchTile: Tile?) {
         val tiles = view.discards[seat]
         if (tiles.isEmpty()) return
         val rows = (tiles.size + POND_ROW - 1) / POND_ROW
@@ -395,9 +468,11 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
                 Side.RIGHT -> box.right + 4 + col * pondW to box.top + row * pitch
                 Side.LEFT -> box.left - 4 - rowW + col * pondW to box.top + row * pitch
             }
-            MjArt.draw(g, tile, x, y, POND_SCALE)
+            val same = matchTile != null && tile.id == matchTile.id
+            MjArt.draw(g, tile, x, y, POND_SCALE, tint = if (same) MATCH_TINT else 0)
             if (i == turned) frame(g, x, y, pondW, pondH - 1, RIICHI_MARK)
-            if (view.claimFrom == seat && i == tiles.size - 1 && view.claimingDiscard) frame(g, x, y, pondW, pondH - 1, MjScene.CLAIM_COLOR)
+            val latest = view.claimFrom == seat && i == tiles.size - 1
+            if (latest) frame(g, x, y, pondW, pondH - 1, if (view.claimingDiscard) MjScene.CLAIM_COLOR else MjScene.LATEST_COLOR)
         }
     }
 
@@ -412,7 +487,7 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
      * Another player: name and points, their wind and how many tiles they hold, then their melds
      * and flowers, in a panel at the edge on their side; lit while it is their move.
      */
-    private fun renderTag(g: GuiGraphicsExtractor, table: ClientTable, view: V, seat: Seat, side: Side, box: Box) {
+    private fun renderTag(g: GuiGraphicsExtractor, table: ClientTable, view: V, seat: Seat, side: Side, box: Box, tagY: Int, matchTile: Tile?) {
         val w = TAG_W
         // Melds, then flowers, wrapped to the panel's width: (x offset, row) for each.
         val tw = MjArt.width(MELD_SCALE)
@@ -431,27 +506,38 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
         val rowH = MjArt.height(MELD_SCALE) + 1
         val h = if (pieces.isNotEmpty()) 22 + (row + 1) * rowH + 1 else 22
         val (x, y) = when (side) {
-            Side.LEFT -> MARGIN to SIDE_TAG_Y
-            Side.RIGHT -> width - MARGIN - w to SIDE_TAG_Y
+            Side.LEFT -> MARGIN to tagY
+            Side.RIGHT -> width - MARGIN - w to tagY
             // Across the table: beside the pond above the box, clear of the corners.
             else -> if (screen.inWorld) box.right + 6 to TOP_BOX_Y else box.cx + POND_ROW * pondW / 2 + 5 to TOP_BOX_Y
         }
-        val acting = live(table) && view.toAct == seat && !view.handOver
-        g.fill(x - 2, y - 2, x + w + 2, y + h, if (acting) 0xB0806020.toInt() else 0x90202830.toInt())
-        if (acting) g.fill(x - 2, y - 2, x - 1, y + h, 0xFFFFD24A.toInt())
-        // The name on top; under it the tiles held, the points and the wind.
-        g.text(font, font.plainSubstrByWidth(PanelText.seatLabel(table, seat).string, w), x, y + 1, TableScreen.WHITE, true)
+        val acting = live(table) && isSeatActing(view, seat) && !view.handOver
+        PanelText.hudBox(g, x - 2, y - 2, x + w + 2, y + h, acting)
+        // Row 1: name on left, score (or timer when acting) on right — never collides with badges.
+        val rightText = if (acting && table.timerTicks() >= 0) {
+            val sec = (table.timerTicks() + 19) / 20
+            Component.translatable("tukuai.table.seconds", sec) to (if (sec <= 5) TableScreen.RED else TableScreen.YELLOW)
+        } else {
+            score(view, seat)?.let { Component.literal(it) to TableScreen.GRAY }
+        }
+        val rightW = rightText?.let { font.width(it.first) + 4 } ?: 0
+        g.text(font, font.plainSubstrByWidth(PanelText.seatLabel(table, seat).string, (w - rightW).coerceAtLeast(24)), x, y + 1, TableScreen.WHITE, true)
+        rightText?.let { (txt, col) -> g.text(font, txt, x + w - font.width(txt), y + 1, col, true) }
+        // Row 2: tile count on left, full badge (wind/dealer/riichi/void) on right.
         MjArt.drawBack(g, x, y + 11, 0.22f)
         val count = "${view.handCounts[seat]}"
         g.text(font, Component.literal(count), x + 9, y + 12, TableScreen.WHITE, true)
-        val badge = badge(view, seat)?.let { font.plainSubstrByWidth(it.string, w / 2) }
-        if (badge != null) g.text(font, badge, x + w - font.width(badge), y + 12, TableScreen.YELLOW, true)
-        if (acting) {
-            PanelText.timer(g, table, x + 13 + font.width(count), y + 12, alignRight = false)
-        } else {
-            score(view, seat)?.let { g.text(font, Component.literal(it), x + 13 + font.width(count), y + 12, TableScreen.GRAY, true) }
+        val badgeRoom = (w - (13 + font.width(count))).coerceAtLeast(20)
+        badge(view, seat)?.let { b ->
+            val bw = font.width(b)
+            if (bw <= badgeRoom) {
+                g.text(font, b, x + w - bw, y + 12, TableScreen.YELLOW, true)
+            } else {
+                val clipped = font.plainSubstrByWidth(b.string, badgeRoom)
+                g.text(font, clipped, x + w - font.width(clipped), y + 12, TableScreen.YELLOW, true)
+            }
         }
-        view.melds[seat].forEachIndexed { i, meld -> renderMelds(g, listOf(meld), x + places[i].first, y + 22 + places[i].second * rowH, MELD_SCALE, gap = 2) }
+        view.melds[seat].forEachIndexed { i, meld -> renderMelds(g, listOf(meld), x + places[i].first, y + 22 + places[i].second * rowH, MELD_SCALE, gap = 2, matchTile = matchTile) }
         view.flowers.getOrElse(seat) { emptyList() }.forEachIndexed { i, f ->
             val (fx, fr) = places[view.melds[seat].size + i]
             MjArt.draw(g, f, x + fx, y + 22 + fr * rowH, FLOWER_SCALE)
@@ -459,12 +545,17 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
     }
 
     /** Melds side by side from [x]; returns the x past the last. A concealed kong shows its ends face down. */
-    protected fun renderMelds(g: GuiGraphicsExtractor, melds: List<Meld>, x: Int, y: Int, scale: Float, gap: Int = 3): Int {
+    protected fun renderMelds(g: GuiGraphicsExtractor, melds: List<Meld>, x: Int, y: Int, scale: Float, gap: Int = 3, matchTile: Tile? = null): Int {
         var at = x
         val w = MjArt.width(scale)
         for (meld in melds) {
             meld.tiles.forEachIndexed { i, tile ->
-                if (meld.kind == MeldKind.CONCEALED_KONG && (i == 0 || i == 3)) MjArt.drawBack(g, at, y, scale) else MjArt.draw(g, tile, at, y, scale)
+                if (meld.kind == MeldKind.CONCEALED_KONG && (i == 0 || i == 3)) {
+                    MjArt.drawBack(g, at, y, scale)
+                } else {
+                    val same = matchTile != null && tile.id == matchTile.id
+                    MjArt.draw(g, tile, at, y, scale, tint = if (same) MATCH_TINT else 0)
+                }
                 at += w
             }
             at += gap
@@ -486,12 +577,13 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
      * What this turn asks of you, in yellow, and what was just played, in white: right above
      * the buttons, aligned with them on the right; in the immersive view under the box at the top.
      */
-    private fun renderPrompt(g: GuiGraphicsExtractor, table: ClientTable, view: V) {
+    private fun renderPrompt(g: GuiGraphicsExtractor, table: ClientTable, view: V, box: Box) {
         val (line, ask) = prompt(table, view, asked(table, view))
         if (screen.inWorld) {
-            val y = TOP_BOX_Y + 50
+            // Sit cleanly below the centre box (even when Riichi dora indicators make it taller).
+            val y = box.bottom + 4
             if (line != null) g.centeredText(font, line, width / 2, y, TableScreen.WHITE)
-            if (ask != null) g.centeredText(font, ask, width / 2, y + 10, TableScreen.YELLOW)
+            if (ask != null) g.centeredText(font, ask, width / 2, y + if (line != null) 10 else 0, TableScreen.YELLOW)
             return
         }
         val y = buttonY() - 11
@@ -504,12 +596,12 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
      * and what you wait on. In the immersive view the hand is on the table and the rest goes in
      * the bottom left corner, beside the hotbar.
      */
-    private fun renderSelf(g: GuiGraphicsExtractor, table: ClientTable, view: V, me: Seat, mouseX: Int, mouseY: Int) {
+    private fun renderSelf(g: GuiGraphicsExtractor, table: ClientTable, view: V, me: Seat, mouseX: Int, mouseY: Int, matchTile: Tile?) {
         val seen = table.snapshot.you != null || view.shown.getOrElse(me) { emptyList() }.isNotEmpty()
         val label = if (!seen) Component.translatable("tukuai.table.watching") else PanelText.seatLabel(table, me)
         val corner = screen.inWorld
         val labelY = if (corner) height - CORNER_TOP else labelY()
-        val acting = live(table) && view.toAct == me && !view.handOver
+        val acting = live(table) && isSeatActing(view, me) && !view.handOver
         g.text(font, label, MARGIN, labelY, if (acting) TableScreen.YELLOW else TableScreen.WHITE, true)
         if (!seen) return
         var x = MARGIN + font.width(label) + 6
@@ -526,7 +618,7 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
             x += font.width(Component.translatable("tukuai.table.seconds", (table.timerTicks() + 19) / 20)) + 6
         }
         if (corner) {
-            renderWaits(g, table, view, MARGIN, labelY + 13, mouseX, mouseY, me, summary = false)
+            renderWaits(g, table, view, MARGIN, labelY + 13, mouseX, mouseY, me, summary = true, limit = width / 2 - 96)
         } else {
             renderWaits(g, table, view, x, labelY, mouseX, mouseY, me, limit = buttonsLeft - 6)
         }
@@ -540,9 +632,14 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
         for ((i, tx) in handSlots(view, me)) {
             val tile = held[i].first
             val picked = i in selected
-            val hover = mouseX >= tx && mouseX < tx + w && mouseY >= y - RAISE && view.seat == me
-            val ty = if (picked) y - RAISE else y
-            MjArt.draw(g, tile, tx, ty, HAND_SCALE, dim = playing && !canDiscard(view, tile), tint = if (hover && !picked) 0x30FFFFFF else 0)
+            val blocked = playing && !canDiscard(view, tile)
+            val hover = mouseX >= tx && mouseX < tx + w && mouseY >= y - RAISE && mouseY <= height && view.seat == me
+            val ty = when {
+                picked -> y - RAISE
+                hover && !blocked -> y - 2
+                else -> y
+            }
+            MjArt.draw(g, tile, tx, ty, HAND_SCALE, dim = blocked, tint = if (hover && !picked && !blocked) 0x30FFFFFF else 0)
             // A tile whose discard leaves the hand ready gets a mark over it: green when it could win, yellow when not.
             ready[tile]?.let { ok -> g.fill(tx + 3, ty - 5, tx + w - 3, ty - 2, if (ok) READY_MARK else NOT_READY_MARK) }
             markColor(view, tile).takeIf { it != 0 }?.let { g.fill(tx + 1, ty + MjArt.height(HAND_SCALE) - 3, tx + w - 1, ty + MjArt.height(HAND_SCALE) - 1, it) }
@@ -550,14 +647,18 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
             end = tx + w
         }
         if (end == 0) end = handLeft(view, 0, false, me)
-        val meldEnd = renderMelds(g, view.melds[me], end + MELD_GAP, y, HAND_SCALE)
+        val meldEnd = renderMelds(g, view.melds[me], end + MELD_GAP, y, HAND_SCALE, matchTile = matchTile)
         renderFlowers(g, view.flowers.getOrElse(me) { emptyList() }, meldEnd + 2, y + 8)
     }
 
-    /** The tile picked, or the one under the mouse, for showing what discarding it would leave. */
+    /** The tile picked, or the one under the mouse (in both 2D and 3D immersive views), for wait & match previews. */
     private fun focused(view: V, mouseX: Int, mouseY: Int, me: Seat): Tile? {
         pickedTiles(view).singleOrNull()?.let { return it }
-        if (screen.inWorld) return null
+        if (screen.inWorld) {
+            val hovered = TablePointer.hovered?.takeIf { it.mine } ?: return null
+            val held = held(view)
+            return held.firstOrNull { MjScene.ownKey(it.first, it.second) == hovered.key }?.first
+        }
         val y = handY()
         if (mouseY < y - RAISE || mouseY > height) return null
         val w = MjArt.width(HAND_SCALE)
@@ -613,7 +714,7 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
         private const val MELD_SCALE = 0.22f
         private const val POND_ROW = 6
         private const val MARGIN = 8
-        private const val TAG_W = 80
+        private const val TAG_W = 92
 
         /** The table area starts below the scoreboard row at the top. */
         private const val TOP_LIMIT = 14
@@ -628,6 +729,7 @@ abstract class MjPanelBase<V : MjTableView>(protected val screen: PanelHost) : G
         private const val READY_MARK = 0xFF55DD55.toInt()
         private const val NOT_READY_MARK = 0xFFDDAA33.toInt()
         private const val RIICHI_MARK = 0xFF66AAFF.toInt()
+        private const val MATCH_TINT = 0x5548D0FF
 
         /** In the immersive view, how far up from the bottom the corners beside the hotbar start. */
         private const val CORNER_TOP = 42

@@ -43,6 +43,11 @@ object RcUi : GameUi {
         return view.seat?.takeIf { it in view.actors } ?: view.toAct
     }
 
+    override fun isActing(table: ClientTable, seat: Int): Boolean {
+        val view = table.view as? RcView ?: return false
+        return view.phase != RcPhase.OVER && seat in view.actors
+    }
+
     /** A click of tiles for a discard, a knock for a claim or kong, a fanfare for a win. */
     override fun onUpdate(previous: ClientTable?, table: ClientTable) {
         val view = table.view as? RcView ?: return

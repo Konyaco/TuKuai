@@ -41,11 +41,33 @@ class RcPanel(host: PanelHost) : MjPanelBase<RcView>(host) {
     override fun view(table: ClientTable): RcView? = (table.view as? RcView)?.also {
         if (table.snapshot.step != modeStep) {
             modeStep = table.snapshot.step
-            riichiMode = false
+            if (riichiMode) {
+                riichiMode = false
+                invalidateHints()
+            }
+        }
+    }
+
+    override fun onCancel(): Boolean {
+        if (!riichiMode) return false
+        riichiMode = false
+        invalidateHints()
+        return true
+    }
+
+    override fun onNewStep(view: RcView) {
+        val me = view.seat ?: return
+        // After declaring Riichi, only the newly drawn tile may be discarded — pre-select it for 1-click/Enter tsumogiri.
+        if (view.phase == RcPhase.PLAY && view.isMyTurn && view.riichi[me] && view.tsumo == null && view.kongs.isEmpty() && view.discardable.size == 1) {
+            val only = view.discardable.first()
+            val held = held(view)
+            held.indices.lastOrNull { held[it].first == only }?.let { selected += it }
         }
     }
 
     override fun isMyTurn(view: RcView): Boolean = view.isMyTurn
+
+    override fun isSeatActing(view: RcView, seat: Seat): Boolean = seat in view.actors
 
     override fun discarding(view: RcView): Boolean = view.phase == RcPhase.PLAY && view.isMyTurn
 
@@ -58,7 +80,17 @@ class RcPanel(host: PanelHost) : MjPanelBase<RcView>(host) {
     override fun showingResult(view: RcView): Boolean = view.handOver
 
     override fun onEnter(view: RcView) {
-        if (view.phase == RcPhase.CLAIM || view.phase == RcPhase.ROB) send(RcAction.Pass)
+        when (view.phase) {
+            RcPhase.CLAIM, RcPhase.ROB -> if (!view.options.win) send(RcAction.Pass)
+            RcPhase.HAND_OVER -> send(RcAction.Next)
+            else -> {}
+        }
+    }
+
+    override fun onPassKey(view: RcView): Boolean {
+        if (view.phase != RcPhase.CLAIM && view.phase != RcPhase.ROB) return false
+        send(RcAction.Pass)
+        return true
     }
 
     override fun cannotWin(): Component = Component.translatable("tukuai.riichi.no_yaku_waits")
@@ -82,20 +114,29 @@ class RcPanel(host: PanelHost) : MjPanelBase<RcView>(host) {
         val out = ArrayList<Btn>()
         when (view.phase) {
             RcPhase.PLAY -> {
-                view.tsumo?.let { out += Btn(Component.translatable("tukuai.riichi.tsumo_with", worth(it))) { send(RcAction.Win) } }
+                view.tsumo?.let { out += Btn(Component.translatable("tukuai.riichi.tsumo_with", worth(it)), highlight = true) { send(RcAction.Win) } }
                 if (view.riichiTiles.isNotEmpty()) {
                     val text = Component.translatable(if (riichiMode) "tukuai.riichi.riichi_cancel" else "tukuai.riichi.riichi")
-                    out += Btn(text) {
+                    out += Btn(text, highlight = !riichiMode) {
                         riichiMode = !riichiMode
-                        selected.clear()
+                        invalidateHints()
+                        val kept = pickedTiles(view).singleOrNull()?.takeIf { !riichiMode || it in view.riichiTiles }
+                        if (kept == null) {
+                            selected.clear()
+                            if (riichiMode && view.riichiTiles.size == 1) {
+                                val only = view.riichiTiles.first()
+                                held(view).indices.lastOrNull { held(view)[it].first == only }?.let { selected += it }
+                            }
+                        }
                         screen.refresh()
                     }
                 }
                 for (tile in view.kongs) out += Btn(Component.translatable("tukuai.mahjong.kong_tile", MjText.tile(tile))) { send(RcAction.Kong(tile)) }
                 if (view.canAbort) out += Btn(Component.translatable("tukuai.riichi.abort")) { send(RcAction.Abort) }
-                out += Btn(Component.translatable("tukuai.ddz.hint")) { hint(view) }
+                out += Btn(Component.translatable("tukuai.ddz.hint"), tip = Component.translatable("tukuai.tip.hint")) { hint(view) }
                 val pick = pickedTiles(view).singleOrNull()
-                out += Btn(Component.translatable(if (riichiMode) "tukuai.riichi.riichi_discard" else "tukuai.mahjong.discard"), pick != null && canDiscard(view, pick)) {
+                val ok = pick != null && canDiscard(view, pick)
+                out += Btn(Component.translatable(if (riichiMode) "tukuai.riichi.riichi_discard" else "tukuai.mahjong.discard"), active = ok, tip = if (!ok) Component.translatable("tukuai.mahjong.note.discard") else null) {
                     pick?.let { discard(view, it) }
                 }
             }
@@ -104,7 +145,7 @@ class RcPanel(host: PanelHost) : MjPanelBase<RcView>(host) {
                 val o = view.options
                 if (o.win) {
                     val score = claimScore(view)
-                    out += Btn(if (score != null) Component.translatable("tukuai.riichi.ron_with", worth(score)) else Component.translatable("tukuai.riichi.ron")) { send(RcAction.Win) }
+                    out += Btn(if (score != null) Component.translatable("tukuai.riichi.ron_with", worth(score)) else Component.translatable("tukuai.riichi.ron"), highlight = true) { send(RcAction.Win) }
                 }
                 if (o.kong) out += Btn(Component.translatable("tukuai.mahjong.kong")) { send(RcAction.Kong(tile)) }
                 if (o.pung) out += Btn(Component.translatable("tukuai.mahjong.pung")) { send(RcAction.Pung) }
@@ -148,7 +189,7 @@ class RcPanel(host: PanelHost) : MjPanelBase<RcView>(host) {
         val text = MjText.wind(view.seatWind(seat)).copy()
         if (seat == view.dealer) text.append(Component.translatable("tukuai.mahjong.dealer_badge"))
         if (view.riichi.getOrElse(seat) { false }) text.append(" ").append(Component.translatable("tukuai.riichi.riichi"))
-        if (seat == view.seat && view.furiten && view.hand.size % 3 == 1) text.append(" ").append(Component.translatable("tukuai.riichi.furiten"))
+        if (seat == view.seat && view.furiten) text.append(" ").append(Component.translatable("tukuai.riichi.furiten").withColor(TableScreen.RED and 0xFFFFFF))
         return text
     }
 
@@ -160,13 +201,21 @@ class RcPanel(host: PanelHost) : MjPanelBase<RcView>(host) {
         if (view.sticks > 0) Component.translatable("tukuai.riichi.sticks", view.sticks) else null,
     )
 
-    override fun waitHints(view: RcView, concealed: List<Tile>): List<WaitHint> {
+    override fun waitHints(view: RcView, concealed: List<Tile>): List<WaitHint> = computeWaitHints(view, concealed, candidateDiscard = null)
+
+    override fun waitHintsAfterDiscard(view: RcView, discarded: Tile, concealed: List<Tile>): List<WaitHint> = computeWaitHints(view, concealed, candidateDiscard = discarded)
+
+    private fun computeWaitHints(view: RcView, concealed: List<Tile>, candidateDiscard: Tile?): List<WaitHint> {
         val me = view.seat ?: return emptyList()
         val waits = RcScoring.waits(concealed, view.myMelds)
-        val furiten = waits.any { w -> view.discarded[me].any { it.id == w.id } }
+        val declaring = riichiMode && (candidateDiscard == null || candidateDiscard in view.riichiTiles)
+        val selfDiscardFuriten = waits.any { w ->
+            (candidateDiscard != null && candidateDiscard.id == w.id) || view.discarded[me].any { it.id == w.id }
+        }
+        val furiten = selfDiscardFuriten || (candidateDiscard == null && view.furiten)
         return waits.map { tile ->
-            val ron = RcScoring.score(view.winOn(tile, concealed, tsumo = false))?.takeIf { it.yaku.isNotEmpty() && !furiten }
-            val tsumo = RcScoring.score(view.winOn(tile, concealed, tsumo = true))?.takeIf { it.yaku.isNotEmpty() }
+            val ron = RcScoring.score(view.winOn(tile, concealed, tsumo = false, declaringRiichi = declaring))?.takeIf { it.yaku.isNotEmpty() && !furiten }
+            val tsumo = RcScoring.score(view.winOn(tile, concealed, tsumo = true, declaringRiichi = declaring))?.takeIf { it.yaku.isNotEmpty() }
             val best = ron ?: tsumo
             val value = when {
                 best != null && furiten -> worth(best).copy().append(" · ").append(Component.translatable("tukuai.riichi.furiten"))
@@ -203,7 +252,7 @@ class RcPanel(host: PanelHost) : MjPanelBase<RcView>(host) {
         val x = width / 2 - w / 2
         val top = RESULT_Y
         val bottom = resultBottom()
-        g.fill(x, top, x + w, bottom, 0xF0101010.toInt())
+        PanelText.resultBox(g, x, top, x + w, bottom)
         val title = Component.translatable("tukuai.riichi.hand_title", MjText.wind(result.round), result.hand + 1, result.honba).append("  ").append(outcome(table, result))
         g.centeredText(font, title, width / 2, top + 5, TableScreen.YELLOW)
         var y = top + 17
@@ -236,7 +285,7 @@ class RcPanel(host: PanelHost) : MjPanelBase<RcView>(host) {
             }
             renderMelds(g, melds, tx + 4, y, scale)
             y += MjArt.height(scale) + 4
-            renderYaku(g, table, result.wins, x + 10, y, w / 2 - 14)
+            renderYaku(g, table, result.wins, x + 10, y, w / 2 - 14, bottom - 28)
         } else {
             val lines = drawLines(table, result)
             lines.forEachIndexed { i, line -> g.centeredText(font, line, width / 2, y + 4 + i * 11, TableScreen.GRAY) }
@@ -277,10 +326,11 @@ class RcPanel(host: PanelHost) : MjPanelBase<RcView>(host) {
     }
 
     /** Each winner's yaku with their han, dora, and what the hand is worth. */
-    private fun renderYaku(g: GuiGraphicsExtractor, table: ClientTable, wins: List<RcWinRecord>, x: Int, y: Int, w: Int) {
+    private fun renderYaku(g: GuiGraphicsExtractor, table: ClientTable, wins: List<RcWinRecord>, x: Int, y: Int, w: Int, maxBottom: Int) {
         var cy = y
         for (win in wins) {
             if (wins.size > 1) {
+                if (cy + 22 > maxBottom) break
                 g.text(font, MjUi.name(table, win.seat), x, cy, TableScreen.YELLOW, false)
                 cy += 10
             }
@@ -291,7 +341,9 @@ class RcPanel(host: PanelHost) : MjPanelBase<RcView>(host) {
                 if (win.aka > 0) lines += Component.translatable("tukuai.riichi.aka") to "${win.aka}"
                 if (win.ura > 0) lines += Component.translatable("tukuai.riichi.ura") to "${win.ura}"
             }
-            for ((name, han) in lines.take(if (wins.size > 1) 4 else 9)) {
+            val room = ((maxBottom - cy - 13) / 10).coerceAtLeast(1)
+            val cap = minOf(if (wins.size > 1) 4 else 8, room)
+            for ((name, han) in lines.take(cap)) {
                 g.text(font, name, x, cy, TableScreen.WHITE, false)
                 if (han.isNotEmpty()) {
                     val v = Component.translatable("tukuai.riichi.han", han)

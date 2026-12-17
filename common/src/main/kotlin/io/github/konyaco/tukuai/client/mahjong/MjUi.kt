@@ -59,6 +59,15 @@ object MjUi : GameUi {
         return if (view.phase == ScPhase.PLAY || view.phase == ScPhase.CLAIM || view.phase == ScPhase.ROB) view.toAct else null
     }
 
+    override fun isActing(table: ClientTable, seat: Int): Boolean {
+        val view = table.view as? ScView ?: return false
+        return when (view.phase) {
+            ScPhase.SWAP, ScPhase.VOID -> !view.picked.getOrElse(seat) { true }
+            ScPhase.PLAY, ScPhase.CLAIM, ScPhase.ROB -> view.toAct == seat || (view.seat == seat && view.isMyTurn)
+            ScPhase.OVER -> false
+        }
+    }
+
     /** A click of tiles for a discard, a knock for a pung or kong, a fanfare for a win. */
     override fun onUpdate(previous: ClientTable?, table: ClientTable) {
         val view = table.view as? ScView ?: return
@@ -79,7 +88,8 @@ object MjUi : GameUi {
         }
     }
 
-    private const val VOID_TINT = 0xFFB0B0B0.toInt()
+    /** Warm rose highlight on mandatory-discard void tiles in 3D, matching 2D's red underline. */
+    private const val VOID_TINT = 0xFFFFC4C4.toInt()
     const val WIN_COLOR = MjScene.WIN_COLOR
     const val CLAIM_COLOR = MjScene.CLAIM_COLOR
 }

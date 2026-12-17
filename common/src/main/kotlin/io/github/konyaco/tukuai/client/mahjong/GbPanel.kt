@@ -35,6 +35,8 @@ class GbPanel(host: PanelHost) : MjPanelBase<GbView>(host) {
 
     override fun isMyTurn(view: GbView): Boolean = view.isMyTurn
 
+    override fun isSeatActing(view: GbView, seat: Seat): Boolean = seat in view.actors
+
     override fun discarding(view: GbView): Boolean = view.phase == GbPhase.PLAY && view.isMyTurn
 
     override fun discard(view: GbView, tile: Tile) = send(GbAction.Discard(tile))
@@ -45,9 +47,16 @@ class GbPanel(host: PanelHost) : MjPanelBase<GbView>(host) {
 
     override fun onEnter(view: GbView) {
         when (view.phase) {
-            GbPhase.CLAIM, GbPhase.ROB -> send(GbAction.Pass)
+            GbPhase.CLAIM, GbPhase.ROB -> if (!view.options.win) send(GbAction.Pass)
+            GbPhase.HAND_OVER -> send(GbAction.Next)
             else -> {}
         }
+    }
+
+    override fun onPassKey(view: GbView): Boolean {
+        if (view.phase != GbPhase.CLAIM && view.phase != GbPhase.ROB) return false
+        send(GbAction.Pass)
+        return true
     }
 
     override fun cannotWin(): Component = Component.translatable("tukuai.guobiao.short_of_fan")
@@ -65,11 +74,11 @@ class GbPanel(host: PanelHost) : MjPanelBase<GbView>(host) {
         val out = ArrayList<Btn>()
         when (view.phase) {
             GbPhase.PLAY -> {
-                view.selfDraw?.let { out += Btn(Component.translatable("tukuai.guobiao.win_with", fanText(it))) { send(GbAction.Win) } }
+                view.selfDraw?.let { out += Btn(Component.translatable("tukuai.guobiao.win_with", fanText(it)), highlight = true) { send(GbAction.Win) } }
                 for (tile in view.kongs) out += Btn(Component.translatable("tukuai.mahjong.kong_tile", MjText.tile(tile))) { send(GbAction.Kong(tile)) }
-                out += Btn(Component.translatable("tukuai.ddz.hint")) { hint(view) }
+                out += Btn(Component.translatable("tukuai.ddz.hint"), tip = Component.translatable("tukuai.tip.hint")) { hint(view) }
                 val pick = pickedTiles(view).singleOrNull()
-                out += Btn(Component.translatable("tukuai.mahjong.discard"), pick != null) { pick?.let { send(GbAction.Discard(it)) } }
+                out += Btn(Component.translatable("tukuai.mahjong.discard"), active = pick != null, tip = if (pick == null) Component.translatable("tukuai.mahjong.note.discard") else null) { pick?.let { send(GbAction.Discard(it)) } }
             }
             GbPhase.CLAIM, GbPhase.ROB -> {
                 val tile = view.claimTile ?: return out
@@ -77,7 +86,7 @@ class GbPanel(host: PanelHost) : MjPanelBase<GbView>(host) {
                 if (o.win) {
                     val score = claimScore(view)
                     val text = if (score != null) Component.translatable("tukuai.guobiao.win_with", fanText(score)) else Component.translatable("tukuai.mahjong.win")
-                    out += Btn(text) { send(GbAction.Win) }
+                    out += Btn(text, highlight = true) { send(GbAction.Win) }
                 }
                 if (o.kong) out += Btn(Component.translatable("tukuai.mahjong.kong")) { send(GbAction.Kong(tile)) }
                 if (o.pung) out += Btn(Component.translatable("tukuai.mahjong.pung")) { send(GbAction.Pung) }
@@ -116,6 +125,8 @@ class GbPanel(host: PanelHost) : MjPanelBase<GbView>(host) {
     override fun badge(view: GbView, seat: Seat): Component? {
         val wind = MjText.wind(view.seatWind(seat)).copy()
         if (seat == view.dealer) wind.append(Component.translatable("tukuai.mahjong.dealer_badge"))
+        val flowers = view.flowers.getOrElse(seat) { emptyList() }.size
+        if (flowers > 0) wind.append(" ").append(Component.literal("+${flowers}").withColor(TableScreen.GREEN and 0xFFFFFF))
         return wind
     }
 
@@ -134,7 +145,12 @@ class GbPanel(host: PanelHost) : MjPanelBase<GbView>(host) {
             val drawn = GbScoring.score(view.winOn(tile, concealed, selfDrawn = true))
             val best = listOfNotNull(onDiscard, drawn).filter { it.base >= view.rules.minFan }.maxByOrNull { it.total }
             val shown = best ?: listOfNotNull(onDiscard, drawn).maxByOrNull { it.total }
-            WaitHint(tile, view.unseen(tile), best != null, shown?.let { fanText(it) })
+            val value = when {
+                best != null -> fanText(best)
+                shown != null -> Component.literal("${shown.base}/${view.rules.minFan}")
+                else -> null
+            }
+            WaitHint(tile, view.unseen(tile), best != null, value)
         }
     }
 
@@ -160,7 +176,7 @@ class GbPanel(host: PanelHost) : MjPanelBase<GbView>(host) {
         val x = width / 2 - w / 2
         val top = RESULT_Y
         val bottom = resultBottom()
-        g.fill(x, top, x + w, bottom, 0xF0101010.toInt())
+        PanelText.resultBox(g, x, top, x + w, bottom)
         val winner = result.winner
         val title = Component.translatable("tukuai.guobiao.hand_title", MjText.wind(view.prevalentWind), view.handIndex % 4 + 1).append("  ")
             .append(if (winner == null) Component.translatable("tukuai.mahjong.nobody_won") else Component.translatable("tukuai.guobiao.won", MjUi.name(table, winner)))
@@ -189,7 +205,7 @@ class GbPanel(host: PanelHost) : MjPanelBase<GbView>(host) {
             val end = renderMelds(g, melds, tx + 4, y, scale)
             renderFlowers(g, view.flowers[winner], end, y + 6)
             y += MjArt.height(scale) + 5
-            renderFans(g, result, x + 10, y, w / 2 - 14)
+            renderFans(g, result, x + 10, y, w / 2 - 14, bottom - 28)
         } else {
             g.centeredText(font, Component.translatable("tukuai.guobiao.exhausted"), width / 2, y + 4, TableScreen.GRAY)
             y += 20
@@ -204,21 +220,23 @@ class GbPanel(host: PanelHost) : MjPanelBase<GbView>(host) {
     }
 
     /** The fan, one to a line with what each is worth, then the total; two columns when there are many. */
-    private fun renderFans(g: GuiGraphicsExtractor, result: GbHandResult, x: Int, y: Int, w: Int) {
+    private fun renderFans(g: GuiGraphicsExtractor, result: GbHandResult, x: Int, y: Int, w: Int, maxBottom: Int) {
         val counts = result.fans.groupingBy { it }.eachCount().entries.toList()
-        val perColumn = 8
+        val perColumn = ((maxBottom - y - 14) / 10).coerceIn(3, 8)
         val columns = if (counts.size > perColumn) 2 else 1
         val col = w / columns
-        counts.forEachIndexed { i, (fan, n) ->
+        val shown = counts.take(perColumn * columns)
+        shown.forEachIndexed { i, (fan, n) ->
             val cx = x + (i / perColumn) * col
             val cy = y + (i % perColumn) * 10
             val name = Component.translatable(fan.key).copy().also { if (n > 1) it.append(" ×$n") }
-            g.text(font, name, cx, cy, TableScreen.WHITE, false)
             val value = Component.translatable("tukuai.guobiao.fan_count", fan.fan * n)
+            val nameRoom = (col - 8 - font.width(value)).coerceAtLeast(24)
+            g.text(font, font.plainSubstrByWidth(name.string, nameRoom), cx, cy, TableScreen.WHITE, false)
             g.text(font, value, cx + col - 6 - font.width(value), cy, TableScreen.GRAY, false)
         }
         val total = Component.translatable("tukuai.guobiao.total", result.fan)
-        g.text(font, total, x + w - 6 - font.width(total), y + minOf(counts.size, perColumn) * 10 + 2, TableScreen.YELLOW, false)
+        g.text(font, total, x + w - 6 - font.width(total), y + minOf(shown.size, perColumn) * 10 + 2, TableScreen.YELLOW, false)
     }
 
     /** Each seat's points from this hand and in all. */

@@ -209,11 +209,16 @@ object MjScene {
             var along = (col - (DISCARD_ROW - 1) / 2f) * TILE_W
             if (sidewaysBefore) along += TILE_H - TILE_W
             if (sideways) along += (TILE_H - TILE_W) / 2
-            val claimed = view.claimTile == tile && view.claimFrom == seat && i == tiles.size - 1 && view.claimingDiscard
+            val latest = view.claimFrom == seat && i == tiles.size - 1
+            val outline = when {
+                latest && view.claimingDiscard && view.claimTile == tile -> CLAIM_COLOR
+                latest -> LATEST_COLOR
+                else -> 0
+            }
             cards += tileCard(
                 f, DISCARD_START + TILE_H / 2 + row * pitch, along, CardArt.tile(tile), back,
                 DISCARD_KEYS + seat * 100 + i, shifted = false, lift = row * 0.001f,
-                fromX = f.x(HAND_DISTANCE, 0f), fromZ = f.z(HAND_DISTANCE, 0f), outline = if (claimed) CLAIM_COLOR else 0,
+                fromX = f.x(HAND_DISTANCE, 0f), fromZ = f.z(HAND_DISTANCE, 0f), outline = outline,
                 sideways = sideways,
             )
         }
@@ -256,6 +261,7 @@ object MjScene {
 
     const val WIN_COLOR = 0xFFFFC020.toInt()
     const val CLAIM_COLOR = 0xFFFF7040.toInt()
+    const val LATEST_COLOR = 0xCCFFD24A.toInt()
 
     private const val WALL_KEYS = 30000
     private const val HAND_KEYS = 40000
