@@ -56,6 +56,7 @@ class RulesScreen(
     }
 
     /** Turns to the section called [id], such as `patterns`; used by the screenshot tests too. */
+    @Suppress("SENSELESS_COMPARISON")
     fun showSection(id: String) {
         section = sections.indexOfFirst { it.id == id }.coerceAtLeast(0)
         scroll = 0
@@ -64,6 +65,7 @@ class RulesScreen(
     }
 
     /** Expands or collapses a specific fold on the current game; useful in screenshot tests too. */
+    @Suppress("SENSELESS_COMPARISON")
     fun setFoldOpen(foldId: String, open: Boolean) {
         foldStates["$game:$foldId"] = open
         if (minecraft != null) layOut()

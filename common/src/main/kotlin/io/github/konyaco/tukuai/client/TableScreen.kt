@@ -570,7 +570,11 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         val w = maxOf(bw, opts.maxOfOrNull { 16 + font.width(it.label) + (it.note?.let { n -> 8 + font.width(n) } ?: 0) } ?: 0)
         val h = opts.size * CHOICE_ROW + 4
         val x = minOf(bx, width - 4 - w).coerceAtLeast(4)
-        val y = if (by + bh + 1 + h <= height - 4) by + bh + 1 else maxOf(4, by - 1 - h)
+        val y = when {
+            by + bh + 1 + h <= height - 4 -> by + bh + 1
+            by - 1 - h >= 4 -> by - 1 - h
+            else -> (height - 4 - h).coerceAtLeast(4)
+        }
         return intArrayOf(x, y, w, h) to opts
     }
 

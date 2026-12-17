@@ -15,7 +15,7 @@
 
 <p align="center"><img src="docs/images/en/clip.webp" alt="A whole deal of Dou Dizhu at a card table in a library, against two villagers" width="100%"></p>
 
-<p align="center"><b>10 games</b> · <b>2 to 8 players</b> · <b>computers for any empty seat</b> · <b>replays of every game</b> · <b>Fabric and NeoForge</b></p>
+<p align="center"><b>11 games</b> · <b>2 to 8 players</b> · <b>computers for any empty seat</b> · <b>replays of every game</b> · <b>Fabric and NeoForge</b></p>
 
 ## The games
 
@@ -53,8 +53,12 @@
     <td valign="top"><b>Cave Expedition</b> · 2 to 8 players<br>Everyone goes down into a cave together, and the ore on each card turned up is shared out among those still inside. After every card all of them choose at once, unseen, to go deeper or to head back and bank their emeralds. When a hazard turns up a second time, whoever is still inside drops everything.</td>
   </tr>
   <tr>
+    <td><img src="docs/images/zh-CN/holdem-world.webp" alt="Texas Hold'em"></td>
     <td><img src="docs/images/en/ddz-table.webp" alt="The table screen in a game of Dou Dizhu"></td>
-    <td valign="middle"><b>Easy to pick up</b><br>Sit down and the table screen shows your hand, the scores and a <b>Hint</b> button. The rule book behind the <b>?</b> button explains every game with pictures.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Texas Hold'em</b> · 2 to 8 players<br>No-limit Hold'em with blinds, flop, turn, river and exact side pots. Quick bet presets (Min / ½ Pot / Pot / All-In), live hand-rank hints, 3D community cards on the felt, and five presets from Heads-Up to Turbo Knockout.</td>
+    <td valign="top"><b>Easy to pick up</b><br>Sit down and the table screen shows your hand, the scores and a <b>Hint</b> button. The rule book behind the <b>?</b> button explains every game and every winning hand with pictures and collapsible tiers.</td>
   </tr>
 </table>
 

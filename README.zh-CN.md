@@ -15,7 +15,7 @@
 
 <p align="center"><img src="docs/images/zh-CN/clip.webp" alt="书房里的牌桌上，玩家和两个村民打完一整局斗地主" width="100%"></p>
 
-<p align="center"><b>10 种玩法</b> · <b>2 到 8 人</b> · <b>空位电脑补</b> · <b>每局都能回放</b> · <b>Fabric 和 NeoForge</b></p>
+<p align="center"><b>11 种玩法</b> · <b>2 到 8 人</b> · <b>空位电脑补</b> · <b>每局都能回放</b> · <b>Fabric 和 NeoForge</b></p>
 
 ## 玩法
 
@@ -53,8 +53,12 @@
     <td valign="top"><b>矿洞探险</b> · 2 到 8 人<br>大家一起下矿洞，每翻开一张矿石牌，洞里的人平分绿宝石。每翻一张，所有人同时暗中决定继续深入还是返回营地，把背包里的绿宝石存进箱子。同一种险情第二次出现时，还在洞里的人背包清空。</td>
   </tr>
   <tr>
+    <td><img src="docs/images/zh-CN/holdem-world.webp" alt="德州扑克"></td>
     <td><img src="docs/images/zh-CN/ddz-table.webp" alt="斗地主的牌桌界面"></td>
-    <td valign="middle"><b>上手容易</b><br>坐下就能看到手牌、比分和<b>提示</b>按钮。点 <b>?</b> 打开规则书，每种玩法都有图解。</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>德州扑克</b> · 2 到 8 人<br>无限注德州扑克：大小盲注、翻牌、转牌、河牌与精确边池结算。附带「最小 / 半池 / 满池 / 全下」快捷筹码档与实时成牌提示，五张公共牌直接铺在 3D 绿呢牌桌上，提供双人单挑到八人满桌与极速涨盲淘汰赛五套预设。</td>
+    <td valign="top"><b>上手容易</b><br>坐下就能看到手牌、比分和<b>提示</b>按钮。点 <b>?</b> 打开规则书，每种玩法与全部胡牌/成牌类型都有图文图鉴与分组折叠说明。</td>
   </tr>
 </table>
 
