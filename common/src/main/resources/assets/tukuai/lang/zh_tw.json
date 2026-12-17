@@ -1299,5 +1299,13 @@
   "tukuai.guide.cave.table.rounds": "共 %s 輪。",
   "tukuai.guide.cave.table.big_table": "五名及以上玩家需要使用大方桌。",
   "modmenu.descriptionTranslation.tukuai": "土塊棋牌室：在 Minecraft 中放置牌桌，與朋友或電腦一起玩鬥地主等棋牌遊戲。僅使用遊戲內積分，不涉及真實貨幣。",
-  "fml.menu.mods.info.description.tukuai": "土塊棋牌室：在 Minecraft 中放置牌桌，與朋友或電腦一起玩鬥地主等棋牌遊戲。僅使用遊戲內積分，不涉及真實貨幣。"
+  "fml.menu.mods.info.description.tukuai": "土塊棋牌室：在 Minecraft 中放置牌桌，與朋友或電腦一起玩鬥地主等棋牌遊戲。僅使用遊戲內積分，不涉及真實貨幣。",
+  "tukuai.table.settings": "更多設定",
+  "tukuai.table.settings.title": "牌桌設定",
+  "tukuai.table.status.title": "目前桌況",
+  "tukuai.table.status.need": "還差 %s 人，右鍵椅子或桌邊即可入座，或補充電腦。",
+  "tukuai.table.status.not_seated": "你尚未入座，右鍵世界中的椅子或桌邊即可入座。",
+  "tukuai.table.status.ready": "人數已齊，可以開始。",
+  "tukuai.table.clear_bots": "清空電腦",
+  "tukuai.table.display.seats": "%s / %s 人"
 }

@@ -3,7 +3,6 @@ package io.github.konyaco.tukuai.client
 import com.mojang.blaze3d.platform.InputConstants
 import io.github.konyaco.tukuai.compat.*
 import io.github.konyaco.tukuai.content.CardTableBlock
-import io.github.konyaco.tukuai.content.TableSeats
 import io.github.konyaco.tukuai.engine.card.PlayingCard
 import io.github.konyaco.tukuai.engine.card.Rank
 import io.github.konyaco.tukuai.engine.card.Suit
@@ -19,9 +18,7 @@ import io.github.konyaco.tukuai.table.TableSnapshot
 import io.github.konyaco.tukuai.table.TableStatus
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.Tooltip
-import net.minecraft.client.gui.screens.Screen
 import net.minecraft.core.BlockPos
-import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.DyeColor
 
@@ -48,7 +45,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
     /** After a game ends, players may look at the lobby instead of the result. */
     private var showLobby = false
 
-    private enum class Popup { MENU, LEADERBOARD, STANDINGS, END }
+    private enum class Popup { MENU, SETTINGS, LEADERBOARD, STANDINGS, END }
 
     /** A match that was stopped before anyone opened the screen ends on its standings. */
     private var popup: Popup? = table?.snapshot?.takeIf { it.matchOver && it.status == TableStatus.LOBBY }?.let { Popup.STANDINGS }
@@ -140,6 +137,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         val t = table
         initCorner(t)
         if (t == null) return
+        if (choice != null && !choiceOpen(choice!!, t)) choice = null
         val covered = popup != null
         if (inLobby(t)) {
             if (!covered) initLobby(t)
@@ -156,6 +154,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         }
         when (popup) {
             Popup.MENU -> initMenu(t)
+            Popup.SETTINGS -> initSettings(t)
             Popup.LEADERBOARD -> initLeaderboard()
             Popup.STANDINGS -> initStandings(t)
             Popup.END -> initEndPrompt()
@@ -274,144 +273,97 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
 
     // ---- Lobby ---------------------------------------------------------------------------------
 
-    private val lobbyWidth = 300
+    private val lobbyWidth = 276
 
     /** Centred, but pushed left on narrow screens so the panel stays clear of the top-right buttons. */
     private fun lobbyLeft() = maxOf(8, minOf((width - lobbyWidth) / 2, width - CORNER - 2 - 8 - lobbyWidth))
 
     /**
-     * Centred, but below the buttons in the top right corner on a screen too narrow to keep
-     * clear of them. The panel keeps one size whatever the game and its seats, so nothing
-     * moves away from under the mouse while the player goes through the games and rules.
+     * Centred, keeping a fixed height per table size (1 row of status chips for up to 4 seats,
+     * 2 rows for 5–8) so nothing jumps while picking games and rules.
      */
     private fun lobbyTop(t: ClientTable): Int {
-        // The panel reaches 8 pixels above the title and 26 below the bottom row of buttons, and the hint below that.
         val centred = (height - (8 + lobbyBottomRow(t, 0) + 26 + hintHeight(t))) / 2 + 8
         val underButtons = lobbyLeft() + lobbyWidth + 8 > width - CORNER - 2
         return if (underButtons) maxOf(centred, 56) else centred
     }
 
-    /** The row of buttons along the bottom of the lobby, below the table. */
-    private fun lobbyBottomRow(t: ClientTable, top: Int) = top + SEATS_Y + placesHeight(t) + 6
+    /** Height reserved for the compact seat-status chips (1 row on 3x3 tables, 2 rows on 5x5 big tables). */
+    private fun chipsHeight(t: ClientTable): Int = if (t.maxSeats > 4) CHIP_H * 2 + CHIP_GAP else CHIP_H
 
-    /**
-     * The table seen from above in the lobby: as wide as a big table or a small one, so the
-     * lobby keeps its size at one table whatever its game.
-     */
-    private fun tableSize(t: ClientTable) = if (t.maxSeats > 4) BIG_TABLE else SMALL_TABLE
-
-    /** The table and the boxes above and below it. */
-    private fun placesHeight(t: ClientTable) = BOX_H + GAP + tableSize(t) + GAP + BOX_H
-
-    /**
-     * One place round the table in the lobby's picture, and the box beside it that says who
-     * sits there. [seat] is null for a place without a seat, where a free seat moves when
-     * someone sits down. [side] counts quarter turns counterclockwise from the bottom of the
-     * screen, and [along] is -1 or 1 for the left or right of two places on a side, as whoever
-     * sits there sees it, or 0 for the only one.
-     */
-    private class PlaceBox(val place: Int, val seat: Int?, val x: Int, val y: Int, val side: Int, val along: Int)
-
-    /** The table seen from above: its top left corner, its size, and the places round it. */
-    private class TablePicture(val x: Int, val y: Int, val size: Int, val boxes: List<PlaceBox>)
-
-    /**
-     * The table seen from above with the player's own side at the bottom: their seat's, or
-     * the side they stand on. Places without a seat show only while a seat is free to move there.
-     */
-    private fun tablePicture(t: ClientTable, left: Int, top: Int): TablePicture {
-        val s = t.snapshot
-        val state = mc.level?.getBlockState(pos)
-        val block = state?.block as? CardTableBlock
-        val facing = if (block != null) state.getValue(CardTableBlock.FACING) else Direction.SOUTH
-        val radius = block?.radius ?: 1
-        val count = s.seats.size
-        val total = TableSeats.placeCount(radius, count)
-        val places = TableSeats.orDefault(radius, count, s.places)
-        val size = tableSize(t)
-        val cx = left + lobbyWidth / 2
-        val tx = cx - size / 2
-        val ty = top + SEATS_Y + BOX_H + GAP
-        val cy = ty + size / 2
-        val sideOf = { place: Int -> TableSeats.turn(facing, if (total == 4) place else place / 2) }
-        val bottom = s.you?.let { places.getOrNull(it) }?.let(sideOf) ?: standingSide() ?: facing
-        val anyFree = s.seats.any { it.occupant == null }
-        val boxes = (0 until total).mapNotNull { place ->
-            val seat = places.indexOf(place).takeIf { it >= 0 }
-            if (seat == null && !anyFree) return@mapNotNull null
-            val side = (0 until 4).first { TableSeats.turn(bottom, it) == sideOf(place) }
-            val along = if (total == 4) 0 else if (place % 2 == 0) -1 else 1
-            val (x, y) = when (side) {
-                0 -> cx - BOX_W / 2 + along * (BOX_W / 2 + 2) to ty + size + GAP
-                1 -> tx + size + GAP to cy - BOX_H / 2 - along * (BOX_H / 2 + 2)
-                2 -> cx - BOX_W / 2 - along * (BOX_W / 2 + 2) to ty - GAP - BOX_H
-                else -> tx - GAP - BOX_W to cy - BOX_H / 2 + along * (BOX_H / 2 + 2)
-            }
-            PlaceBox(place, seat, x, y, side, along)
-        }
-        return TablePicture(tx, ty, size, boxes)
-    }
-
-    /** The side of the table the player stands on, by where they are. */
-    private fun standingSide(): Direction? {
-        val player = mc.player ?: return null
-        val dx = player.x - (pos.x + 0.5)
-        val dz = player.z - (pos.z + 0.5)
-        return when {
-            kotlin.math.abs(dx) > kotlin.math.abs(dz) -> if (dx > 0) Direction.EAST else Direction.WEST
-            else -> if (dz > 0) Direction.SOUTH else Direction.NORTH
-        }
-    }
-
-    /**
-     * What clicking [box] does between games: sit at a free place, in a computer's seat, or
-     * in the seat of a player who walked away. Null when it does nothing.
-     */
-    private fun placeAction(s: TableSnapshot, box: PlaceBox): (() -> Unit)? {
-        if (s.status == TableStatus.PLAYING) return null
-        val seat = box.seat
-        val info = seat?.let { s.seats.getOrNull(it) }
-        return when (val occupant = info?.occupant) {
-            null -> { { send(TableOp.SIT_AT, box.place) } }
-            is Occupant.Computer -> { { send(TableOp.SIT, seat) } }
-            is Occupant.Human -> if (s.you != seat && !info.present) { { send(TableOp.SIT, seat) } } else null
-        }
-    }
-
-    /** The middle of [place]'s box round the table in the lobby, in GUI pixels, or null when it is not shown; for tests. */
-    fun placeBoxCenter(place: Int): Pair<Int, Int>? {
-        val t = table?.takeIf { inLobby(it) } ?: return null
-        val box = tablePicture(t, lobbyLeft(), lobbyTop(t)).boxes.firstOrNull { it.place == place } ?: return null
-        return box.x + BOX_W / 2 to box.y + 6
-    }
-
-    /** A click on a place in the lobby's table, outside its buttons. */
-    private fun clickPlace(t: ClientTable, mx: Double, my: Double): Boolean {
-        val box = tablePicture(t, lobbyLeft(), lobbyTop(t)).boxes.firstOrNull { inBox(mx.toInt(), my.toInt(), it.x, it.y, BOX_W, BOX_H) } ?: return false
-        val action = placeAction(t.snapshot, box) ?: return false
-        action()
-        return true
-    }
+    /** The single bottom row of action buttons (Fill Computers + Start/Ready). */
+    private fun lobbyBottomRow(t: ClientTable, top: Int) = top + CHIPS_Y + chipsHeight(t) + 22
 
     /** Until the player has opened the rule book, a line at the bottom of the lobby points to it. */
     private fun hintHeight(t: ClientTable) = if (!ClientConfig.guideSeen && t.snapshot.status != TableStatus.PLAYING) 12 else 0
 
-    /** Where the button of a [Choice] sits in the lobby: x, y, width and height. */
+    /** One clickable inline text link or recessed slot in the lobby. */
+    private class LobbySlot(val x: Int, val y: Int, val w: Int, val h: Int, val active: Boolean, val onClick: () -> Unit)
+
+    /** Where the trigger of a [Choice] sits: x, y, width and height. */
     private fun choiceRect(c: Choice, t: ClientTable): IntArray {
         val left = lobbyLeft()
         val top = lobbyTop(t)
         return when (c) {
-            Choice.GAME -> intArrayOf(left, top + 16, 148, 20)
-            Choice.RULES -> intArrayOf(left + 152, top + 16, 148, 20)
-            Choice.TIMER -> intArrayOf(left, top + 40, 97, 20)
-            Choice.ROUNDS -> intArrayOf(left + 101, top + 40, 98, 20)
-            Choice.BOTS -> intArrayOf(left, lobbyBottomRow(t, top), 96, 20)
-            // Beside the leaderboard, for a game that may hurt its players.
-            Choice.HARM -> intArrayOf(left + lobbyWidth - 64 - 4 - 92, top - 3, 92, 14)
+            Choice.GAME -> intArrayOf(left, top + 16, 136, SLOT_H)
+            Choice.RULES -> intArrayOf(left + 140, top + 16, 136, SLOT_H)
+            Choice.BOTS -> {
+                val label = Component.empty().append(botLevelText(ClientConfig.botLevel)).append(" ▾")
+                val clearW = if (t.snapshot.status != TableStatus.PLAYING && t.snapshot.seats.any { it.occupant is Occupant.Computer }) {
+                    font.width(Component.translatable("tukuai.table.clear_bots")) + 10
+                } else {
+                    0
+                }
+                val w = font.width(label) + 4
+                intArrayOf(left + lobbyWidth - clearW - w, top + STATUS_Y - 2, w, 12)
+            }
+            Choice.TIMER -> intArrayOf(settingsLeft() + 10, settingsTop(t) + 24, settingsWidth - 20, 20)
+            Choice.ROUNDS -> intArrayOf(settingsLeft() + 10, settingsTop(t) + 48, settingsWidth - 20, 20)
+            Choice.HARM -> intArrayOf(settingsLeft() + 10, settingsTop(t) + 96, settingsWidth - 20, 20)
         }
     }
 
-    /** The button that opens the list of a [Choice], showing what is chosen now. */
+    /** Public helper for GameTests: center of an interactive slot/link in the lobby. */
+    fun selectorCenter(which: String): Pair<Int, Int>? {
+        val t = table?.takeIf { inLobby(it) && popup == null } ?: return null
+        val s = t.snapshot
+        val left = lobbyLeft()
+        val top = lobbyTop(t)
+        when (which) {
+            "game" -> choiceRect(Choice.GAME, t).let { return it[0] + it[2] / 2 to it[1] + it[3] / 2 }
+            "rules" -> choiceRect(Choice.RULES, t).let { return it[0] + it[2] / 2 to it[1] + it[3] / 2 }
+            "bots" -> choiceRect(Choice.BOTS, t).let { return it[0] + it[2] / 2 to it[1] + it[3] / 2 }
+        }
+        var rx = left + lobbyWidth
+        val boardW = font.width(Component.translatable("tukuai.table.leaderboard")) + 4
+        rx -= boardW
+        if (which == "leaderboard") return rx + boardW / 2 to top + 4
+        rx -= 8
+        val settingsW = font.width(Component.translatable("tukuai.table.settings")) + 4
+        rx -= settingsW
+        if (which == "settings") return rx + settingsW / 2 to top + 4
+        if (mayEnd(s)) {
+            rx -= 8
+            val endW = font.width(Component.translatable("tukuai.table.end.short")) + 4
+            rx -= endW
+            if (which == "end") return rx + endW / 2 to top + 4
+        }
+        return null
+    }
+
+    /** Public helper for GameTests: bounds (x, y, width, height) of the Game and Rules selectors. */
+    fun selectorBounds(which: String): List<Int>? {
+        val t = table?.takeIf { inLobby(it) } ?: return null
+        val c = when (which) {
+            "game" -> Choice.GAME
+            "rules" -> Choice.RULES
+            else -> return null
+        }
+        val r = choiceRect(c, t)
+        return listOf(r[0], r[1], r[2], r[3])
+    }
+
+    /** The button that opens the list of a [Choice] inside the Settings popup. */
     private fun choiceButton(c: Choice, t: ClientTable, text: Component, active: Boolean): Button {
         val (x, y, w, h) = choiceRect(c, t)
         return button(Component.empty().append(text).append(Component.literal(" ▾").withColor(GRAY and 0xFFFFFF)), x, y, w, active, h) {
@@ -423,76 +375,105 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         val s = t.snapshot
         val left = lobbyLeft()
         val top = lobbyTop(t)
-        val game = GameRegistry[s.gameId]
         val canEdit = s.status != TableStatus.PLAYING
-        val mayChange = s.host == null || s.host == s.you
         // A list that can no longer be used closes, as when a game started meanwhile.
         if (choice != null && !choiceOpen(choice!!, t)) choice = null
 
-        button(Component.translatable("tukuai.table.leaderboard"), left + lobbyWidth - 64, top - 3, 64, h = 14) {
-            openPopup(Popup.LEADERBOARD)
-        }
-        // Mid-match, ending it sits after the game count, where there is room for it.
-        if (mayEnd(s)) {
-            val end = Component.translatable("tukuai.table.end.short")
-            val x = left + font.width(Component.translatable("tukuai.table.title")) + 8 + font.width(Scoreboard.roundLine(t)) + 6
-            val w = font.width(end) + 12
-            val limit = left + lobbyWidth - 64 - 4 - (if (game?.mayHarm == true) 96 else 0)
-            if (x + w <= limit) {
-                button(end, x, top - 3, w, h = 14) { openPopup(Popup.END) }
-                    .setTooltip(Tooltip.create(Component.translatable("tukuai.table.end.tip")))
-            }
-        }
-        choiceButton(Choice.GAME, t, Component.translatable("tukuai.table.game", gameName(s.gameId)), choiceOpen(Choice.GAME, t))
-        choiceButton(Choice.RULES, t, Component.translatable("tukuai.table.rules", presetName(s.gameId, s.presetId)), choiceOpen(Choice.RULES, t))
-        choiceButton(Choice.TIMER, t, timerText(s.turnSeconds), canEdit)
-        choiceButton(Choice.ROUNDS, t, matchText(s.matchRounds), canEdit)
-            .setTooltip(Tooltip.create(Component.translatable("tukuai.table.match.tip")))
-        spectateButton(s, left + 203, top + 40, 97, canEdit)
-        if (game?.mayHarm == true) {
-            val tip = Component.translatable("tukuai.table.hurt.tip")
-            if (!mayChange) tip.append("\n").append(Component.translatable("tukuai.table.spectate.host_only", seatName(s.seats.getOrNull(s.host ?: -1)?.occupant)))
-            choiceButton(Choice.HARM, t, harmText(s.harm), canEdit && mayChange).setTooltip(Tooltip.create(tip))
-        }
-
-        // In each place's box, under who sits there: adding or removing a computer, or standing up.
-        for (box in tablePicture(t, left, top).boxes) {
-            val seat = box.seat
-            val info = seat?.let { s.seats.getOrNull(it) }
-            val x = box.x + 4
-            val y = box.y + BOX_H - 14
-            val w = BOX_W - 8
-            when (info?.occupant) {
-                null -> if (canEdit) {
-                    button(Component.translatable("tukuai.table.add_bot"), x, y, w, h = 13) {
-                        send(TableOp.BOT_AT, box.place, ClientConfig.botLevel.ordinal)
-                    }
-                }
-                is Occupant.Computer -> if (canEdit) {
-                    button(Component.translatable("tukuai.table.remove_bot"), x, y, w, h = 13) { send(TableOp.REMOVE_BOT, seat) }
-                }
-                is Occupant.Human -> if (s.you == seat) {
-                    // The host's own box says so beside the button.
-                    val hostW = if (s.host == seat) font.width(Component.translatable("tukuai.table.host")) + 4 else 0
-                    button(Component.translatable("tukuai.table.stand"), x, y, w - hostW, h = 13) { send(TableOp.STAND) }
-                }
-            }
-        }
-
         val bottom = lobbyBottomRow(t, top)
-        choiceButton(Choice.BOTS, t, botLevelText(ClientConfig.botLevel), true)
-        button(Component.translatable("tukuai.table.fill_bots"), left + 100, bottom, 96, canEdit && s.seats.any { it.occupant == null }) {
+        button(Component.translatable("tukuai.table.fill_bots"), left, bottom, 108, canEdit && s.seats.any { it.occupant == null }) {
             send(TableOp.ADD_BOT, -1, ClientConfig.botLevel.ordinal)
         }
         if (s.status == TableStatus.PLAYING) {
-            // A player looking at the lobby mid-game (only when the view could not be read).
-            button(Component.translatable("tukuai.table.sit_back"), left + 200, bottom, 100, s.you != null) {
+            button(Component.translatable("tukuai.table.sit_back"), left + 112, bottom, lobbyWidth - 112, s.you != null) {
                 send(TableOp.SIT, s.you ?: 0)
             }
         } else {
-            // Mid-match the next game goes on with the same scores, so it is not a fresh start.
-            readyButton(s, left + 200, bottom, 100, again = s.rounds > 0)
+            readyButton(s, left + 112, bottom, lobbyWidth - 112, again = s.rounds > 0)
         }
+    }
+
+    /** Interactive non-button regions in the lobby: header links, game/rules slots, settings summary, bot controls, and per-bot remove crosses. */
+    private fun lobbySlots(t: ClientTable): List<LobbySlot> {
+        val s = t.snapshot
+        val left = lobbyLeft()
+        val top = lobbyTop(t)
+        val canEdit = s.status != TableStatus.PLAYING
+        val out = ArrayList<LobbySlot>()
+
+        // Header links (right-aligned): Leaderboard, Settings, optional End Match.
+        var rx = left + lobbyWidth
+        val boardText = Component.translatable("tukuai.table.leaderboard")
+        val boardW = font.width(boardText) + 4
+        rx -= boardW
+        out += LobbySlot(rx, top - 2, boardW, 12, true) { openPopup(Popup.LEADERBOARD) }
+
+        rx -= 8
+        val settingsText = Component.translatable("tukuai.table.settings")
+        val settingsW = font.width(settingsText) + 4
+        rx -= settingsW
+        out += LobbySlot(rx, top - 2, settingsW, 12, true) { openPopup(Popup.SETTINGS) }
+
+        if (mayEnd(s)) {
+            rx -= 8
+            val endText = Component.translatable("tukuai.table.end.short")
+            val endW = font.width(endText) + 4
+            rx -= endW
+            out += LobbySlot(rx, top - 2, endW, 12, true) { openPopup(Popup.END) }
+        }
+
+        // Game & Rules recessed dropdown slots.
+        for (c in listOf(Choice.GAME, Choice.RULES)) {
+            val r = choiceRect(c, t)
+            out += LobbySlot(r[0], r[1], r[2], r[3], choiceOpen(c, t)) { choice = if (choice == c) null else c }
+        }
+
+        // Settings summary line opens More Settings.
+        out += LobbySlot(left, top + 36, lobbyWidth, 12, true) { openPopup(Popup.SETTINGS) }
+
+        // Bot difficulty selector & Clear Bots link.
+        val botRect = choiceRect(Choice.BOTS, t)
+        out += LobbySlot(botRect[0], botRect[1], botRect[2], botRect[3], true) {
+            choice = if (choice == Choice.BOTS) null else Choice.BOTS
+        }
+        if (canEdit && s.seats.any { it.occupant is Occupant.Computer }) {
+            val clearText = Component.translatable("tukuai.table.clear_bots")
+            val clearW = font.width(clearText) + 4
+            out += LobbySlot(left + lobbyWidth - clearW, top + STATUS_Y - 2, clearW, 12, true) {
+                send(TableOp.REMOVE_BOT, -1)
+            }
+        }
+
+        // Quiet "×" on each computer status chip to remove just that computer.
+        if (canEdit) {
+            val chips = seatChipRects(s.seats.size, left, top + CHIPS_Y)
+            s.seats.forEachIndexed { seat, info ->
+                if (info.occupant is Occupant.Computer) {
+                    val (cx, cy, cw, ch) = chips[seat]
+                    out += LobbySlot(cx + cw - 14, cy, 14, ch, true) { send(TableOp.REMOVE_BOT, seat) }
+                }
+            }
+        }
+        return out
+    }
+
+    /** Grid rectangles for each seat's status chip: 1 row for 2–4 seats, 2 balanced rows for 5–8. */
+    private fun seatChipRects(count: Int, left: Int, top: Int): List<IntArray> {
+        val cols = if (count <= 4) count.coerceAtLeast(1) else (count + 1) / 2
+        val gap = CHIP_GAP
+        val w = (lobbyWidth - gap * (cols - 1)) / cols
+        return List(count) { i ->
+            val row = i / cols
+            val col = i % cols
+            intArrayOf(left + col * (w + gap), top + row * (CHIP_H + gap), w, CHIP_H)
+        }
+    }
+
+    private fun clickLobby(t: ClientTable, mx: Double, my: Double): Boolean {
+        val x = mx.toInt()
+        val y = my.toInt()
+        val hit = lobbySlots(t).firstOrNull { it.active && inBox(x, y, it.x, it.y, it.w, it.h) } ?: return false
+        hit.onClick()
+        return true
     }
 
     // ---- Lists that drop down from the lobby's buttons ---------------------------------------
@@ -608,7 +589,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         val mayChange = s.host == null || s.host == s.you
         val text = Component.translatable(if (s.spectators) "tukuai.table.spectate.on" else "tukuai.table.spectate.off")
         val tip = Component.translatable("tukuai.table.spectate.tip")
-        if (!mayChange) tip.append("\n").append(Component.translatable("tukuai.table.spectate.host_only", seatName(s.seats.getOrNull(s.host ?: -1)?.occupant)))
+        if (!mayChange) tip.append("\n").append(Component.translatable("tukuai.table.spectate.host_only", seatName(s.seats.getOrNull(s.host)?.occupant)))
         button(text, x, y, w, canEdit && mayChange) { send(TableOp.SPECTATE, if (s.spectators) 0 else 1) }
             .setTooltip(Tooltip.create(tip))
     }
@@ -617,108 +598,212 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         val s = t.snapshot
         val left = lobbyLeft()
         val top = lobbyTop(t)
+        val canEdit = s.status != TableStatus.PLAYING
+        val noChoice = choice == null && popup == null
         val panelBottom = lobbyBottomRow(t, top) + 26 + hintHeight(t)
         panelBox(g, left - 8, top - 8, left + lobbyWidth + 8, panelBottom)
         if (hintHeight(t) > 0) {
             g.text(font, Component.translatable("tukuai.guide.first_time"), left, panelBottom - 14, YELLOW, false)
         }
+
+        // Header: title + round line on left; quiet inline links on right.
         val title = Component.translatable("tukuai.table.title")
         g.text(font, title, left, top, WHITE, true)
         if (s.rounds > 0) {
             g.text(font, Scoreboard.roundLine(t), left + font.width(title) + 8, top, if (s.matchOver) YELLOW else GRAY, false)
         }
-        // A thin line between the rules and the seats.
-        g.fill(left, top + SEATS_Y - 7, left + lobbyWidth, top + SEATS_Y - 6, DIVIDER)
-        renderTable(g, t, tablePicture(t, left, top), mouseX, mouseY)
-    }
+        var rx = left + lobbyWidth
+        fun drawLink(label: Component, color: Int = GRAY, hoverColor: Int = GOLD) {
+            val w = font.width(label) + 4
+            rx -= w
+            val hovered = noChoice && inBox(mouseX, mouseY, rx, top - 2, w, 12)
+            g.text(font, label, rx + 2, top, if (hovered) hoverColor else color, false)
+            if (hovered) g.fill(rx + 2, top + 9, rx + w - 2, top + 10, hoverColor)
+            rx -= 8
+        }
+        drawLink(Component.translatable("tukuai.table.leaderboard"))
+        drawLink(Component.translatable("tukuai.table.settings"))
+        if (mayEnd(s)) drawLink(Component.translatable("tukuai.table.end.short"))
 
-    /** The table from above, in its cloth's colour, with a box for each place round it. */
-    private fun renderTable(g: GuiGraphicsExtractor, t: ClientTable, pic: TablePicture, mouseX: Int, mouseY: Int) {
-        val s = t.snapshot
-        val (x, y, size) = Triple(pic.x, pic.y, pic.size)
-        val felt = DyeColor.byId(s.felt).textureDiffuseColor
-        g.fill(x, y, x + size, y + size, TABLE_WOOD)
-        g.fill(x + 3, y + 3, x + size - 3, y + size - 3, 0xFF000000.toInt() or felt)
-        g.centeredText(font, Component.translatable("tukuai.table.players", s.seats.size), x + size / 2, y + size / 2 - 4, WHITE)
-        val overButton = children().any { it.isMouseOver(mouseX.toDouble(), mouseY.toDouble()) }
+        // Game & Rules recessed MC slots.
+        drawSelectorSlot(g, t, Choice.GAME, Component.translatable("tukuai.table.game", gameName(s.gameId)), YELLOW, mouseX, mouseY)
+        drawSelectorSlot(g, t, Choice.RULES, Component.translatable("tukuai.table.rules", presetName(s.gameId, s.presetId)), WHITE, mouseX, mouseY)
+
+        // Compact one-line summary of secondary settings (clickable to open Settings).
+        val game = GameRegistry[s.gameId]
+        val summary = buildString {
+            append(timerText(s.turnSeconds).string)
+            append(" · ")
+            append(matchText(s.matchRounds).string)
+            append(" · ")
+            append(Component.translatable(if (s.spectators) "tukuai.table.spectate.on" else "tukuai.table.spectate.off").string)
+            if (game?.mayHarm == true) {
+                append(" · ")
+                append(harmText(s.harm).string)
+            }
+        }
+        val sumHovered = noChoice && inBox(mouseX, mouseY, left, top + 36, lobbyWidth, 12)
+        g.text(font, font.plainSubstrByWidth(summary, lobbyWidth), left, top + 38, if (sumHovered) GOLD else GRAY, false)
+
+        g.fill(left, top + 51, left + lobbyWidth, top + 52, DIVIDER)
+
+        // Table status section: occupancy count + bot difficulty / clear link.
+        val filled = s.seats.count { it.occupant != null }
+        val total = s.seats.size
+        val full = filled == total
+        val statusTitle = Component.translatable("tukuai.table.status.title")
+        g.text(font, statusTitle, left, top + STATUS_Y, GRAY, false)
+        val countText = Component.translatable("tukuai.table.display.seats", filled, total)
+        g.text(font, countText, left + font.width(statusTitle) + 6, top + STATUS_Y, if (full) GREEN else YELLOW, false)
+
+        val botRect = choiceRect(Choice.BOTS, t)
+        val botLabel = Component.empty().append(botLevelText(ClientConfig.botLevel)).append(" ▾")
+        val botHovered = noChoice && inBox(mouseX, mouseY, botRect[0], botRect[1], botRect[2], botRect[3])
+        g.text(font, botLabel, botRect[0] + 2, top + STATUS_Y, if (botHovered || choice == Choice.BOTS) GOLD else GRAY, false)
+        if (canEdit && s.seats.any { it.occupant is Occupant.Computer }) {
+            val clearText = Component.translatable("tukuai.table.clear_bots")
+            val clearW = font.width(clearText) + 4
+            val clearX = left + lobbyWidth - clearW
+            val clearHovered = noChoice && inBox(mouseX, mouseY, clearX, top + STATUS_Y - 2, clearW, 12)
+            g.text(font, clearText, clearX + 2, top + STATUS_Y, if (clearHovered) RED else GRAY, false)
+        }
+
+        // Seat status chips (recessed MC HUD slots, zero bulky buttons inside).
         val voters = s.voters
-        for (box in pic.boxes) {
-            val seat = box.seat
-            val info = seat?.let { s.seats.getOrNull(it) }
-            val occupant = info?.occupant
-            val mine = seat != null && seat == s.you
-            val hovered = !overButton && choice == null && placeAction(s, box) != null && inBox(mouseX, mouseY, box.x, box.y, BOX_W, BOX_H)
-            g.fill(box.x, box.y, box.x + BOX_W, box.y + BOX_H, if (hovered) BOX_HOVER else BOX_FILL)
-            frame(g, box.x + 2, box.y + 2, BOX_W - 4, BOX_H - 4, mine, hovered)
-            renderMarker(g, pic, box, when {
-                occupant == null -> MARK_FREE
+        val chips = seatChipRects(total, left, top + CHIPS_Y)
+        s.seats.forEachIndexed { seat, info ->
+            val (cx, cy, cw, ch) = chips[seat]
+            val occupant = info.occupant
+            val mine = seat == s.you
+            val slotFill = when {
+                mine -> 0x38C9A44A
+                occupant != null -> 0x7A000000
+                else -> 0x45000000
+            }
+            val slotBorder = when {
                 mine -> GOLD
-                occupant is Occupant.Computer -> MARK_BOT
-                else -> WHITE
-            })
+                occupant != null -> 0xFF423A30.toInt()
+                else -> 0xFF2B2620.toInt()
+            }
+            recessedSlot(g, cx, cy, cw, ch, slotFill, slotBorder)
+            val textY = cy + (ch - 8) / 2
+            if (occupant == null) {
+                g.centeredText(font, Component.translatable("tukuai.table.empty"), cx + cw / 2, textY, 0xFF7A7268.toInt())
+                return@forEachIndexed
+            }
 
-            // The first line: who sits here, with their points and whether they are ready on the right.
-            val pointsText = if (s.rounds > 0 && seat != null && occupant != null) Scoreboard.signed(s.tally.getOrNull(seat) ?: 0) else ""
-            val ready = info != null && info.ready && seat in voters && voters.size > 1
-            var right = box.x + BOX_W - 4
-            if (pointsText.isNotEmpty()) {
-                right -= font.width(pointsText)
-                g.text(font, pointsText, right, box.y + 3, Scoreboard.pointsColor(s.tally.getOrNull(seat!!) ?: 0), false)
-                right -= 3
-            }
-            if (ready) {
-                right -= font.width("✔")
-                g.text(font, "✔", right, box.y + 3, GREEN, false)
-                right -= 2
-            }
-            val nameX = box.x + 4
-            val name = when {
-                occupant != null -> seatName(occupant)
-                s.status == TableStatus.PLAYING -> Component.translatable("tukuai.table.empty")
-                else -> Component.translatable("tukuai.table.place.free")
-            }
-            val color = when {
-                occupant == null -> if (hovered) WHITE else GRAY
-                mine -> YELLOW
-                else -> WHITE
-            }
-            g.text(font, font.plainSubstrByWidth(name.string, right - nameX), nameX, box.y + 3, color, false)
-
-            // The second line, where there is no button: a player's record, and whether they host or left.
-            val lineY = box.y + BOX_H - 11
-            if (occupant is Occupant.Human && mine && s.host == seat) {
-                val host = Component.translatable("tukuai.table.host")
-                g.text(font, host, box.x + BOX_W - 4 - font.width(host), lineY, YELLOW, false)
-            } else if (occupant is Occupant.Human && !mine) {
-                val parts = ArrayList<Pair<String, Int>>()
-                if (!info.present) parts += Component.translatable("tukuai.table.away").string to GRAY
-                if (s.host == seat) parts += Component.translatable("tukuai.table.host").string to YELLOW
-                if (info.games > 0) parts += Component.translatable("tukuai.table.record", info.games, info.wins).string to GRAY
-                var px = nameX
-                for ((text, c) in parts) {
-                    val room = box.x + BOX_W - 4 - px
-                    if (room <= 0) break
-                    val shown = font.plainSubstrByWidth(text, room)
-                    g.text(font, shown, px, lineY, c, false)
-                    px += font.width(shown) + 4
+            var right = cx + cw - 4
+            if (occupant is Occupant.Computer && canEdit) {
+                val xHovered = noChoice && inBox(mouseX, mouseY, cx + cw - 14, cy, 14, ch)
+                g.text(font, "×", cx + cw - 9, textY, if (xHovered) RED else GRAY, false)
+                right = cx + cw - 13
+            } else {
+                val pointsText = if (s.rounds > 0) Scoreboard.signed(s.tally.getOrNull(seat) ?: 0) else ""
+                if (pointsText.isNotEmpty()) {
+                    right -= font.width(pointsText)
+                    g.text(font, pointsText, right, textY, Scoreboard.pointsColor(s.tally.getOrNull(seat) ?: 0), false)
+                    right -= 3
+                }
+                val ready = info.ready && seat in voters && voters.size > 1
+                if (ready) {
+                    right -= font.width("✔")
+                    g.text(font, "✔", right, textY, GREEN, false)
+                    right -= 2
+                } else if (s.host == seat) {
+                    val hostTag = Component.translatable("tukuai.table.host")
+                    if (right - (cx + 4) > font.width(hostTag) + 40) {
+                        right -= font.width(hostTag)
+                        g.text(font, hostTag, right, textY, GOLD, false)
+                        right -= 3
+                    }
                 }
             }
+            val name = when {
+                occupant is Occupant.Human && !info.present -> Component.translatable("tukuai.table.name_away", occupant.name)
+                else -> seatName(occupant)
+            }
+            val nameColor = when {
+                mine -> YELLOW
+                occupant is Occupant.Computer -> 0xFFD0C8BE.toInt()
+                !info.present -> GRAY
+                else -> WHITE
+            }
+            val avail = (right - (cx + 4)).coerceAtLeast(0)
+            g.text(font, font.plainSubstrByWidth(name.string, avail), cx + 4, textY, nameColor, false)
+        }
+
+        // Calm one-line contextual guidance directly under the actual chip rows.
+        val actualChipsH = if (total > 4) CHIP_H * 2 + CHIP_GAP else CHIP_H
+        val guideY = top + CHIPS_Y + actualChipsH + 6
+        val (guide, guideColor) = when {
+            s.you == null -> Component.translatable("tukuai.table.status.not_seated") to YELLOW
+            !full -> Component.translatable("tukuai.table.status.need", total - filled) to GRAY
+            else -> Component.translatable("tukuai.table.status.ready") to GREEN
+        }
+        g.text(font, font.plainSubstrByWidth(guide.string, lobbyWidth), left, guideY, guideColor, false)
+    }
+
+    /** A warm MC recessed selector bar for Game / Rules. */
+    private fun drawSelectorSlot(g: GuiGraphicsExtractor, t: ClientTable, c: Choice, label: Component, textColor: Int, mouseX: Int, mouseY: Int) {
+        val (x, y, w, h) = choiceRect(c, t)
+        val open = choice == c
+        val enabled = choiceOpen(c, t)
+        val hovered = enabled && choice == null && popup == null && inBox(mouseX, mouseY, x, y, w, h)
+        val fill = if (open || hovered) 0xA8241E18.toInt() else 0x8A000000.toInt()
+        val border = when {
+            open || hovered -> GOLD
+            enabled -> 0xFF4A4035.toInt()
+            else -> 0xFF2A2520.toInt()
+        }
+        recessedSlot(g, x, y, w, h, fill, border)
+        val textY = y + (h - 8) / 2
+        val arrowW = font.width("▾") + 4
+        val shown = font.plainSubstrByWidth(label.string, (w - 8 - arrowW).coerceAtLeast(0))
+        g.text(font, shown, x + 5, textY, if (enabled) textColor else DIM_TEXT, false)
+        g.text(font, "▾", x + w - arrowW, textY, if (open || hovered) GOLD else GRAY, false)
+    }
+
+    /** Classic warm MC recessed slot with dark top-left inset shadow and soft border. */
+    private fun recessedSlot(g: GuiGraphicsExtractor, x: Int, y: Int, w: Int, h: Int, fill: Int, border: Int) {
+        g.fill(x, y, x + w, y + h, fill)
+        g.fill(x, y, x + w, y + 1, border)
+        g.fill(x, y + h - 1, x + w, y + h, border)
+        g.fill(x, y, x + 1, y + h, border)
+        g.fill(x + w - 1, y, x + w, y + h, border)
+    }
+
+    // Secondary table settings popup (timer, match length, spectators, creeper harm).
+    private val settingsWidth = 232
+    private fun settingsLeft() = (width - settingsWidth) / 2
+    private fun settingsHeight(t: ClientTable): Int = if (GameRegistry[t.snapshot.gameId]?.mayHarm == true) 152 else 128
+    private fun settingsTop(t: ClientTable) = maxOf(50, (height - settingsHeight(t)) / 2)
+
+    private fun initSettings(t: ClientTable) {
+        val s = t.snapshot
+        val left = settingsLeft()
+        val top = settingsTop(t)
+        val canEdit = s.status != TableStatus.PLAYING
+        val mayChange = s.host == null || s.host == s.you
+        val game = GameRegistry[s.gameId]
+        choiceButton(Choice.TIMER, t, timerText(s.turnSeconds), canEdit)
+        choiceButton(Choice.ROUNDS, t, matchText(s.matchRounds), canEdit)
+            .setTooltip(Tooltip.create(Component.translatable("tukuai.table.match.tip")))
+        spectateButton(s, left + 10, top + 72, settingsWidth - 20, canEdit)
+        if (game?.mayHarm == true) {
+            val tip = Component.translatable("tukuai.table.hurt.tip")
+            if (!mayChange) tip.append("\n").append(Component.translatable("tukuai.table.spectate.host_only", seatName(s.seats.getOrNull(s.host)?.occupant)))
+            choiceButton(Choice.HARM, t, harmText(s.harm), canEdit && mayChange).setTooltip(Tooltip.create(tip))
+        }
+        button(Component.translatable("tukuai.table.close"), left + settingsWidth / 2 - 40, top + settingsHeight(t) - 26, 80) {
+            openPopup(null)
         }
     }
 
-    /** A short bar on the table's edge where [box]'s place is, like a chair pulled up to it. */
-    private fun renderMarker(g: GuiGraphicsExtractor, pic: TablePicture, box: PlaceBox, color: Int) {
-        val (x, y, size) = Triple(pic.x, pic.y, pic.size)
-        val shift = box.along * size / 4
-        val cx = x + size / 2
-        val cy = y + size / 2
-        val half = MARK_LENGTH / 2
-        when (box.side) {
-            0 -> g.fill(cx + shift - half, y + size + 1, cx + shift + half, y + size + 3, color)
-            2 -> g.fill(cx - shift - half, y - 3, cx - shift + half, y - 1, color)
-            1 -> g.fill(x + size + 1, cy - shift - half, x + size + 3, cy - shift + half, color)
-            else -> g.fill(x - 3, cy + shift - half, x - 1, cy + shift + half, color)
-        }
+    private fun renderSettings(g: GuiGraphicsExtractor, t: ClientTable) {
+        val left = settingsLeft()
+        val top = settingsTop(t)
+        panelBox(g, left, top, left + settingsWidth, top + settingsHeight(t))
+        g.centeredText(font, Component.translatable("tukuai.table.settings.title"), width / 2, top + 8, GOLD)
     }
 
     // ---- Popups --------------------------------------------------------------------------------
@@ -895,6 +980,11 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
     // ---- Drawing -------------------------------------------------------------------------------
 
     override fun extractBackground(g: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        // Keep the real 3D table and room visible behind the lobby so seating stays grounded in the world.
+        if (inLobby(table)) {
+            g.fill(0, 0, width, height, 0x48000000)
+            return
+        }
         if (ClientConfig.immersive) return
         val felt = DyeColor.byId(table?.snapshot?.felt ?: DyeColor.GREEN.id).textureDiffuseColor
         g.fill(0, 0, width, height, 0xFF000000.toInt() or darken(felt))
@@ -923,6 +1013,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
             if (covered) g.fill(0, 0, width, height, DIM)
             when (popup) {
                 Popup.MENU -> renderMenu(g, mouseX, mouseY)
+                Popup.SETTINGS -> renderSettings(g, t)
                 Popup.LEADERBOARD -> renderLeaderboard(g, t)
                 Popup.STANDINGS -> renderStandings(g, t)
                 Popup.END -> renderEndPrompt(g, t)
@@ -946,7 +1037,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
             return true
         }
         if (t == null) return false
-        if (inLobby(t)) return event.button() == InputConstants.MOUSE_BUTTON_LEFT && popup == null && clickPlace(t, event.x(), event.y())
+        if (inLobby(t)) return event.button() == InputConstants.MOUSE_BUTTON_LEFT && popup == null && clickLobby(t, event.x(), event.y())
         if (inWorld && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             val card = tableCardAt(event.x(), event.y())
             if (card != null && panel?.clickTableCard(t, card) == true) {
@@ -1050,8 +1141,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
             openPopup(null)
             return true
         }
-        val free = t != null && !inLobby(t) && popup == null && !t.snapshot.paused
-        if (free && panel?.keyPressed(t!!, event.key()) == true) return true
+        if (t != null && !inLobby(t) && popup == null && !t.snapshot.paused && panel?.keyPressed(t, event.key()) == true) return true
         if (event.key() == InputConstants.KEY_TAB) {
             stopTurning()
             ClientConfig.immersive = !ClientConfig.immersive
@@ -1088,11 +1178,14 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
 
     // ---- Drawing bits --------------------------------------------------------------------------
 
-    /** A dark panel with a thin gold line along its top, as the popups and the lobby have. */
+    /** A warm dark MC panel with a crisp black outline and a thin brass top line. */
     private fun panelBox(g: GuiGraphicsExtractor, x0: Int, y0: Int, x1: Int, y1: Int) {
+        g.fill(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 0xCC000000.toInt())
         g.fill(x0, y0, x1, y1, PANEL)
         g.fill(x0, y0, x1, y0 + 1, PANEL_EDGE)
         g.fill(x0, y1 - 1, x1, y1, PANEL_SHADE)
+        g.fill(x0, y0 + 1, x0 + 1, y1 - 1, 0xFF2E2720.toInt())
+        g.fill(x1 - 1, y0 + 1, x1, y1 - 1, 0xFF2E2720.toInt())
     }
 
     /** A frame around a picture to choose: gold for the one chosen, white under the mouse. */
@@ -1122,29 +1215,18 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         const val RED = 0xFFFF6666.toInt()
         const val GOLD = 0xFFFFD24A.toInt()
 
-        private const val PANEL = 0xF0101418.toInt()
+        private const val PANEL = 0xE6181410.toInt()
         private const val PANEL_EDGE = 0xFFC9A44A.toInt()
-        private const val PANEL_SHADE = 0xFF05070A.toInt()
-        private const val DIVIDER = 0x40FFFFFF
-        private const val DIM = 0x80000000.toInt()
+        private const val PANEL_SHADE = 0xFF0A0806.toInt()
+        private const val DIVIDER = 0x38C9A44A
+        private const val DIM = 0x70000000.toInt()
 
-        /** Where the rows of seats start in the lobby, below the game and rules buttons. */
-        private const val SEATS_Y = 72
-
-        /** A place's box round the table in the lobby, and the table from above, small and big. */
-        private const val BOX_W = 92
-        private const val BOX_H = 26
-        private const val GAP = 3
-        private const val SMALL_TABLE = 40
-
-        /** Room beside it for two boxes a side, for five to eight players. */
-        private const val BIG_TABLE = 2 * BOX_H + 4
-        private const val TABLE_WOOD = 0xFF7A5230.toInt()
-        private const val BOX_FILL = 0x40000000
-        private const val BOX_HOVER = 0x30FFFFFF
-        private const val MARK_LENGTH = 12
-        private const val MARK_FREE = 0x80A0A0A0.toInt()
-        private const val MARK_BOT = 0xFF88BBEE.toInt()
+        /** Layout constants for the compact world-first lobby. */
+        private const val SLOT_H = 18
+        private const val STATUS_Y = 58
+        private const val CHIPS_Y = 71
+        private const val CHIP_H = 20
+        private const val CHIP_GAP = 4
 
         /** The height of one line in a list that drops down. */
         private const val CHOICE_ROW = 14

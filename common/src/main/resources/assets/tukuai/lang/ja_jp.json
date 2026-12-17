@@ -1299,5 +1299,13 @@
   "tukuai.guide.cave.table.rounds": "全 %s ラウンド。",
   "tukuai.guide.cave.table.big_table": "5 人以上は大きなカードテーブルが必要です。",
   "modmenu.descriptionTranslation.tukuai": "土塊棋牌室：Minecraft の中にテーブルを置いて、友だちや CPU と闘地主などのカード・ボードゲームを遊べます。ゲーム内のポイントだけを使い、現実のお金は一切扱いません。",
-  "fml.menu.mods.info.description.tukuai": "土塊棋牌室：Minecraft の中にテーブルを置いて、友だちや CPU と闘地主などのカード・ボードゲームを遊べます。ゲーム内のポイントだけを使い、現実のお金は一切扱いません。"
+  "fml.menu.mods.info.description.tukuai": "土塊棋牌室：Minecraft の中にテーブルを置いて、友だちや CPU と闘地主などのカード・ボードゲームを遊べます。ゲーム内のポイントだけを使い、現実のお金は一切扱いません。",
+  "tukuai.table.settings": "詳細設定",
+  "tukuai.table.settings.title": "テーブル設定",
+  "tukuai.table.status.title": "着席状況",
+  "tukuai.table.status.need": "あと %s 人必要です。椅子かテーブル端を右クリックして着席するか、コンピューターを追加してください。",
+  "tukuai.table.status.not_seated": "未着席です。椅子かテーブル端を右クリックして着席してください。",
+  "tukuai.table.status.ready": "全員そろいました。開始できます。",
+  "tukuai.table.clear_bots": "コンピューターを解除",
+  "tukuai.table.display.seats": "%s / %s 人"
 }

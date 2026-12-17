@@ -368,6 +368,10 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
         sentRevision.remove(player.uuid)
         val mine = seatOf(player.uuid)
         if (mine != null) {
+            if (idle && player.vehicle == null) {
+                val nearest = (0 until placeTotal()).minByOrNull { standPosition(spotAt(it)).distanceToSqr(player.position()) }
+                if (nearest != null && nearest != placeList()[mine] && sitAtPlace(level, player, nearest)) return
+            }
             val wasAway = !inPlace(mine, player)
             stood[mine] = false
             if (auto[mine] && wasAway) {
@@ -385,7 +389,10 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
         if (!idle) return
         val anyFree = seats.any { it == null }
         val free = (0 until placeTotal()).filter { place -> seatAt(place)?.let { seats[it] == null } ?: anyFree }
-        free.minByOrNull { standPosition(spotAt(it)).distanceToSqr(player.position()) }?.let { sitAtPlace(level, player, it) }
+        val target = free.minByOrNull { standPosition(spotAt(it)).distanceToSqr(player.position()) }
+            ?: (0 until placeTotal()).filter { place -> seatAt(place)?.let { mayTake(player, it) } == true }
+                .minByOrNull { standPosition(spotAt(it)).distanceToSqr(player.position()) }
+        target?.let { sitAtPlace(level, player, it) }
     }
 
     private fun nearestSeat(player: ServerPlayer, among: List<Seat>): Seat? =
@@ -617,8 +624,18 @@ class CardTableBlockEntity(pos: BlockPos, state: BlockState) :
                 lobbyChanged()
             }
             TableOp.REMOVE_BOT -> {
+                if (!idle) return
                 val seat = request.a
-                if (idle && seat in seats.indices && seats[seat] is Occupant.Computer) {
+                if (seat == -1) {
+                    var removed = false
+                    for (i in seats.indices) {
+                        if (seats[i] is Occupant.Computer) {
+                            seats[i] = null
+                            removed = true
+                        }
+                    }
+                    if (removed) lobbyChanged()
+                } else if (seat in seats.indices && seats[seat] is Occupant.Computer) {
                     seats[seat] = null
                     lobbyChanged()
                 }

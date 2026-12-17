@@ -74,27 +74,38 @@ class LobbyGameTest : FabricClientGameTest {
                     context.waitTicks(5)
                     shot(context, "lobby-${game.id}-${preset.id}")
                     buttons.add(
-                        listOf("tukuai.table.game", "tukuai.table.rules", "tukuai.table.start").flatMap { key ->
-                            context.computeOnClient<List<Int>, RuntimeException> { mc -> button(mc, key).let { listOf(it.x, it.y, it.width) } }
+                        context.computeOnClient<List<Int>, RuntimeException> { mc ->
+                            val screen = mc.currentScreen as TableScreen
+                            val gameBox = screen.selectorBounds("game") ?: error("No game selector")
+                            val rulesBox = screen.selectorBounds("rules") ?: error("No rules selector")
+                            val start = button(mc, "tukuai.table.start")
+                            gameBox + rulesBox + listOf(start.x, start.y, start.width)
                         },
                     )
                 }
             }
             check(buttons.size == 1) { "The lobby's buttons moved as the game changed: $buttons" }
 
-            // The game button opens the list of games; a click on one picks it.
+            // The game slot opens the list of games; a click on one picks it.
             act(server, table, TableOp.GAME, text = "doudizhu")
             context.waitFor({ ClientTables[table]?.snapshot?.gameId == "doudizhu" }, 100)
             context.waitTicks(5)
-            click(context, "tukuai.table.game")
+            clickSlot(context, "game")
             val games = GameRegistry.all.map { it.id }
-            hoverRow(context, "tukuai.table.game", games.indexOf("tutu"))
+            hoverSlotRow(context, "game", games.indexOf("tutu"))
             context.waitTicks(5)
             shot(context, "lobby-list-games")
-            clickRow(context, "tukuai.table.game", games.indexOf("uno"))
+            clickSlotRow(context, "game", games.indexOf("uno"))
             context.waitFor({ ClientTables[table]?.snapshot?.gameId == "uno" }, 100)
             context.waitTicks(5)
             shot(context, "lobby-picked-uno")
+
+            // More Settings popup opens from the quiet header link.
+            clickSlot(context, "settings")
+            context.waitTicks(5)
+            shot(context, "lobby-settings-popup")
+            context.input.pressKey(GLFW.GLFW_KEY_ESCAPE)
+            context.waitTicks(5)
 
             // At a 3x3 table the rules for six and eight are in the list, but picking them does nothing.
             act(server, table, TableOp.STAND)
@@ -103,16 +114,16 @@ class LobbyGameTest : FabricClientGameTest {
             context.setScreen { TableScreen(small) }
             context.waitFor({ ClientTables[small]?.snapshot?.gameId == "tutu" }, 100)
             context.waitTicks(10)
-            click(context, "tukuai.table.rules")
+            clickSlot(context, "rules")
             context.waitTicks(5)
             val eight = GameRegistry["tutu"]!!.presets.indexOfFirst { it.id == "eight" }
-            hoverRow(context, "tukuai.table.rules", eight)
+            hoverSlotRow(context, "rules", eight)
             context.waitTicks(5)
             shot(context, "lobby-list-rules-small")
             context.input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT)
             context.waitTicks(10)
             check(ClientTables[small]!!.snapshot.presetId != "eight") { "A 3x3 table took the rules for eight" }
-            clickRow(context, "tukuai.table.rules", GameRegistry["tutu"]!!.presets.indexOfFirst { it.id == "two" })
+            clickSlotRow(context, "rules", GameRegistry["tutu"]!!.presets.indexOfFirst { it.id == "two" })
             context.waitFor({ ClientTables[small]?.snapshot?.presetId == "two" }, 100)
             context.waitTicks(5)
             shot(context, "lobby-small-two")
@@ -160,7 +171,7 @@ class LobbyGameTest : FabricClientGameTest {
             context.waitFor({ ClientTables[table]?.snapshot?.you == 2 }, 100)
             check(ClientTables[table]!!.snapshot.seats[0].occupant == null) { "Moving to a computer's seat did not free the old one" }
             context.waitTicks(5)
-            click(context, "tukuai.table.end.short")
+            clickSlot(context, "end")
             context.waitTicks(5)
             shot(context, "after-game-end-prompt")
             context.input.pressKey(GLFW.GLFW_KEY_ESCAPE)
@@ -205,16 +216,26 @@ class LobbyGameTest : FabricClientGameTest {
         context.input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT)
     }
 
-    /** Puts the mouse on line [row] of the list that dropped down from the button of [key]. */
-    private fun hoverRow(context: ClientGameTestContext, key: String, row: Int) {
+    private fun clickSlot(context: ClientGameTestContext, which: String) {
         val (x, y) = context.computeOnClient<Pair<Double, Double>, RuntimeException> { mc ->
-            button(mc, key).let { it.x + 30.0 to it.y + it.height + 1 + 2 + row * 14 + 7.0 }
+            val p = (mc.currentScreen as TableScreen).selectorCenter(which) ?: error("No lobby slot '$which'")
+            p.first.toDouble() to p.second.toDouble()
+        }
+        moveMouse(context, x, y)
+        context.input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT)
+    }
+
+    /** Puts the mouse on line [row] of the list that dropped down from the slot [which]. */
+    private fun hoverSlotRow(context: ClientGameTestContext, which: String, row: Int) {
+        val (x, y) = context.computeOnClient<Pair<Double, Double>, RuntimeException> { mc ->
+            val b = (mc.currentScreen as TableScreen).selectorBounds(which) ?: error("No lobby slot '$which'")
+            b[0] + 30.0 to b[1] + b[3] + 1 + 2 + row * 14 + 7.0
         }
         moveMouse(context, x, y)
     }
 
-    private fun clickRow(context: ClientGameTestContext, key: String, row: Int) {
-        hoverRow(context, key, row)
+    private fun clickSlotRow(context: ClientGameTestContext, which: String, row: Int) {
+        hoverSlotRow(context, which, row)
         context.input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT)
     }
 

@@ -1299,5 +1299,13 @@
   "tukuai.guide.cave.table.rounds": "%s rounds.",
   "tukuai.guide.cave.table.big_table": "Five or more players need a big card table.",
   "modmenu.descriptionTranslation.tukuai": "Dirt Block Parlor (土块棋牌室): play Dou Dizhu and other card and board games at a table in Minecraft. Uses in-game points only, never real money.",
-  "fml.menu.mods.info.description.tukuai": "Dirt Block Parlor (土块棋牌室): play Dou Dizhu and other card and board games at a table in Minecraft. Uses in-game points only, never real money."
+  "fml.menu.mods.info.description.tukuai": "Dirt Block Parlor (土块棋牌室): play Dou Dizhu and other card and board games at a table in Minecraft. Uses in-game points only, never real money.",
+  "tukuai.table.settings": "Settings",
+  "tukuai.table.settings.title": "Table Settings",
+  "tukuai.table.status.title": "At the Table",
+  "tukuai.table.status.need": "Need %s more — sit at a chair or table side, or fill computers.",
+  "tukuai.table.status.not_seated": "Right-click a chair or table side to sit down.",
+  "tukuai.table.status.ready": "All seats filled, ready to start.",
+  "tukuai.table.clear_bots": "Clear bots",
+  "tukuai.table.display.seats": "%s / %s seated"
 }

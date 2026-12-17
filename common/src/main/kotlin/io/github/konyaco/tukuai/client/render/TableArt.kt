@@ -67,7 +67,11 @@ class TableArt {
         look.cards = TablePointer.dress(table.blockPos, cards)
         val snapshot = client.snapshot
         val lines = if (snapshot.status == TableStatus.LOBBY || client.view == null) {
-            listOf(TableScreen.gameName(snapshot.gameId), TableScreen.presetName(snapshot.gameId, snapshot.presetId))
+            val filled = snapshot.seats.count { it.occupant != null }
+            listOf(
+                TableScreen.gameName(snapshot.gameId),
+                net.minecraft.network.chat.Component.translatable("tukuai.table.display.seats", filled, snapshot.seats.size),
+            )
         } else {
             client.ui?.displayLines(client) ?: emptyList()
         }

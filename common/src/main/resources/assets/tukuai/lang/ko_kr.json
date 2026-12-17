@@ -1299,5 +1299,13 @@
   "tukuai.guide.cave.table.rounds": "전체 %s라운드.",
   "tukuai.guide.cave.table.big_table": "5명 이상은 큰 카드 테이블이 필요합니다.",
   "modmenu.descriptionTranslation.tukuai": "흙블록 기패실: Minecraft 안에 테이블을 놓고 친구나 컴퓨터와 더우디주 같은 카드·보드게임을 즐기세요. 게임 안의 점수만 쓰며, 실제 돈은 다루지 않습니다.",
-  "fml.menu.mods.info.description.tukuai": "흙블록 기패실: Minecraft 안에 테이블을 놓고 친구나 컴퓨터와 더우디주 같은 카드·보드게임을 즐기세요. 게임 안의 점수만 쓰며, 실제 돈은 다루지 않습니다."
+  "fml.menu.mods.info.description.tukuai": "흙블록 기패실: Minecraft 안에 테이블을 놓고 친구나 컴퓨터와 더우디주 같은 카드·보드게임을 즐기세요. 게임 안의 점수만 쓰며, 실제 돈은 다루지 않습니다.",
+  "tukuai.table.settings": "추가 설정",
+  "tukuai.table.settings.title": "테이블 설정",
+  "tukuai.table.status.title": "테이블 현황",
+  "tukuai.table.status.need": "%s명 더 필요합니다. 의자나 테이블 가장자리를 우클릭해 앉거나 컴퓨터를 채우세요.",
+  "tukuai.table.status.not_seated": "아직 자리에 앉지 않았습니다. 의자나 테이블 가장자리를 우클릭해 앉으세요.",
+  "tukuai.table.status.ready": "자리가 모두 찼습니다. 시작할 수 있습니다.",
+  "tukuai.table.clear_bots": "컴퓨터 비우기",
+  "tukuai.table.display.seats": "%s / %s명"
 }

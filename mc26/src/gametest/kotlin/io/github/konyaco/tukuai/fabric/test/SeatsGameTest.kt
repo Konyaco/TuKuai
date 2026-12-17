@@ -4,7 +4,6 @@ import io.github.konyaco.tukuai.TuKuai
 import io.github.konyaco.tukuai.client.ClientConfig
 import io.github.konyaco.tukuai.client.ClientTables
 import io.github.konyaco.tukuai.client.TableScreen
-import io.github.konyaco.tukuai.compat.currentScreen
 import io.github.konyaco.tukuai.content.CardTableBlock
 import io.github.konyaco.tukuai.content.ChairBlock
 import io.github.konyaco.tukuai.content.SeatEntity
@@ -28,15 +27,14 @@ import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
-import org.lwjgl.glfw.GLFW
 
 /**
- * Choosing where to sit. At a 3x3 table with no chairs, a game for three: the lobby shows
- * the table from above, the player clicks the side across from them and walks round to
- * stand there, computers go on the two sides beside it with a click, and the side the player
- * came from is left empty. The game is dealt to those three sides in turn round the table.
- * Then at a big table the player sits on a chair, and the table for six shows two places a
- * side. `TUKUAI_ONLY=seats` runs just this; `TUKUAI_LANG` picks the language of the pictures.
+ * World-first seating without a 2D seat picker. At a 3x3 table with no chairs, the player
+ * stands at the south edge and uses the table to join that side; then walks round to the
+ * north edge and uses the table again to move across. Computers fill the remaining sides
+ * from the lobby, and the game deals to those sides. Then at a big table the player sits
+ * on a chair on the west side and switches to a six-player game while keeping their chair.
+ * `TUKUAI_ONLY=seats` runs just this; `TUKUAI_LANG` picks the language of the pictures.
  */
 class SeatsGameTest : FabricClientGameTest {
     override fun runTest(context: ClientGameTestContext) {
@@ -63,34 +61,55 @@ class SeatsGameTest : FabricClientGameTest {
                 ClientConfig.guideSeen = true
             }
 
-            // A table for three, seen from the south side where the player stands: every side is free.
-            context.setScreen { TableScreen(small) }
-            context.waitFor({ ClientTables[small] != null }, 100)
-            context.waitTicks(10)
-            for (place in 0 until 4) check(boxAt(context, place) != null) { "Place $place is not in the lobby while seats are free" }
-            shot(context, "seats-1-lobby")
+            // World view of the 3x3 table before joining: center display shows game and 0 / 3 occupancy.
+            context.runOnClient<RuntimeException> { mc ->
+                mc.player?.let {
+                    it.setYRot(180f)
+                    it.setXRot(28f)
+                }
+            }
+            context.waitTicks(5)
+            shot(context, "seats-0-world-empty")
 
-            // The side across: the player walks round and stands there, with no chair to sit on.
-            clickBox(context, 2, 0)
+            // Right-clicking the table from the south side seats the player standing on the south side.
+            server.runOnServer<RuntimeException> { s ->
+                val player = s.playerList.players.first()
+                (s.overworld().getBlockEntity(small) as CardTableBlockEntity).onUse(player)
+            }
+            context.setScreen { TableScreen(small) }
             context.waitFor({ ClientTables[small]?.snapshot?.you != null }, 100)
             context.waitTicks(10)
-            val stand = server.computeOnServer<Vec3, RuntimeException> { s -> s.playerList.players.first().let { check(it.vehicle == null) { "The player sat down with no chair there" }; it.position() } }
-            check(stand.z < small.z) { "The player did not go round to the north side: $stand" }
-            check(ClientTables[small]!!.snapshot.let { it.places[it.you!!] } == 2) { "The player is not at the place across" }
+            check(ClientTables[small]!!.snapshot.let { it.places[it.you!!] } == 0) { "The player did not join on the south side" }
+            shot(context, "seats-1-lobby")
+
+            // Walking round to the north side and using the table again moves the player across — no GUI seat buttons needed.
+            context.setScreen { null }
+            server.runOnServer<RuntimeException> { s ->
+                val player = s.playerList.players.first()
+                player.teleportTo(small.x + 0.5, small.y.toDouble(), small.z - 2.2)
+                player.setYRot(0f)
+                player.setXRot(30f)
+                (s.overworld().getBlockEntity(small) as CardTableBlockEntity).onUse(player)
+            }
+            context.setScreen { TableScreen(small) }
+            context.waitFor({ ClientTables[small]?.snapshot?.let { it.you != null && it.places[it.you!!] == 2 } == true }, 100)
+            context.waitTicks(10)
+            val stand = server.computeOnServer<Vec3, RuntimeException> { s ->
+                s.playerList.players.first().let {
+                    check(it.vehicle == null) { "The player sat down with no chair there" }
+                    it.position()
+                }
+            }
+            check(stand.z < small.z) { "The player did not move to the north side: $stand" }
             shot(context, "seats-2-across")
 
-            // Computers on the sides on either hand: one by its button, one straight away.
-            clickBox(context, 3, 12)
-            context.waitFor({ ClientTables[small]?.snapshot?.seats?.count { it.occupant != null } == 2 }, 100)
-            act(server, small, TableOp.BOT_AT, 1, BotLevel.NORMAL.ordinal)
+            // Fill remaining seats with computers; status strip updates and Clear Computers appears.
+            act(server, small, TableOp.ADD_BOT, -1, BotLevel.NORMAL.ordinal)
             context.waitFor({ ClientTables[small]?.snapshot?.seats?.all { it.occupant != null } == true }, 100)
             context.waitTicks(5)
-            val places = ClientTables[small]!!.snapshot.places
-            check(places == listOf(1, 2, 3)) { "The seats are not at the east, north and west sides in turn: $places" }
-            check(boxAt(context, 0) == null) { "The side nobody sits at still shows with every seat taken" }
             shot(context, "seats-3-three-sides")
 
-            // The game: dealt to the three sides, the south one left bare.
+            // The game: dealt to the three sides, the empty side left bare.
             server.runOnServer<RuntimeException> {
                 val field = ServerSettings::class.java.getDeclaredField("botDelaySeconds")
                 field.isAccessible = true
@@ -118,28 +137,28 @@ class SeatsGameTest : FabricClientGameTest {
             context.waitFor({ ClientTables[small]?.snapshot?.paused == true }, 100)
             act(server, small, TableOp.END)
 
-            // A big table with a chair on its west side: the player sits on it.
+            // A big table with a chair on its west side: sitting on the chair joins the west side.
             val west = server.computeOnServer<Int, RuntimeException> { s ->
-                s.playerList.players.first().teleportTo(big.x + 0.5, big.y.toDouble(), big.z + 4.5)
+                val player = s.playerList.players.first()
+                player.teleportTo(big.x - 3.5, big.y.toDouble(), big.z + 0.5)
                 val facing = s.overworld().getBlockState(big).getValue(CardTableBlock.FACING)
+                (s.overworld().getBlockEntity(big) as CardTableBlockEntity).sitAt(player, Direction.WEST, 0)
                 (0 until 4).first { TableSeats.turn(facing, it) == Direction.WEST }
             }
             context.waitTicks(10)
             context.setScreen { TableScreen(big) }
-            act(server, big, TableOp.SIT_AT, west)
             context.waitFor({ ClientTables[big]?.snapshot?.you != null }, 100)
             context.waitTicks(10)
             check(server.computeOnServer<Boolean, RuntimeException> { s -> s.playerList.players.first().vehicle is SeatEntity }) { "The player did not sit on the chair" }
             shot(context, "seats-7-big-chair")
 
-            // Six at the big table: two places a side, and the player keeps their side and chair.
+            // Six at the big table: player keeps their side and chair, lobby shows 2 rows of compact chips.
             act(server, big, TableOp.GAME, text = "tutu")
             act(server, big, TableOp.PRESET, text = "six")
             context.waitFor({ ClientTables[big]?.snapshot?.presetId == "six" }, 100)
             context.waitTicks(10)
             check(ClientTables[big]!!.snapshot.let { it.places[it.you!!] } == west * 2) { "The player lost their side when the table took six" }
             check(server.computeOnServer<Boolean, RuntimeException> { s -> s.playerList.players.first().vehicle is SeatEntity }) { "The player left the chair when the table took six" }
-            for (place in 0 until 8) check(boxAt(context, place) != null) { "Place $place of eight is not in the lobby" }
             shot(context, "seats-8-big-six")
             act(server, big, TableOp.ADD_BOT, -1, BotLevel.NORMAL.ordinal)
             context.waitFor({ ClientTables[big]?.snapshot?.seats?.all { it.occupant != null } == true }, 100)
@@ -147,22 +166,6 @@ class SeatsGameTest : FabricClientGameTest {
             shot(context, "seats-9-big-six-full")
             context.setScreen { null }
         }
-    }
-
-    /** The middle of the lobby's box for [place], in GUI pixels, or null when it is not shown. */
-    private fun boxAt(context: ClientGameTestContext, place: Int): Pair<Int, Int>? =
-        context.computeOnClient<Pair<Int, Int>?, RuntimeException> { mc -> (mc.currentScreen as? TableScreen)?.placeBoxCenter(place) }
-
-    /** Clicks the box of [place] in the lobby, [down] pixels below its first line (12 reaches its button). */
-    private fun clickBox(context: ClientGameTestContext, place: Int, down: Int) {
-        val (x, y) = boxAt(context, place) ?: error("Place $place is not in the lobby")
-        val (sx, sy) = context.computeOnClient<Pair<Double, Double>, RuntimeException> { mc ->
-            val window = mc.window
-            x.toDouble() * window.screenWidth / window.guiScaledWidth to (y + down).toDouble() * window.screenHeight / window.guiScaledHeight
-        }
-        context.input.setCursorPos(sx, sy)
-        context.waitTicks(2)
-        context.input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT)
     }
 
     private fun setLanguage(context: ClientGameTestContext, code: String) {
