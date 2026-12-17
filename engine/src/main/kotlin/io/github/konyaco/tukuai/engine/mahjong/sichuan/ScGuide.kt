@@ -1,7 +1,9 @@
 package io.github.konyaco.tukuai.engine.mahjong.sichuan
 
 import io.github.konyaco.tukuai.engine.core.GuideBlock
+import io.github.konyaco.tukuai.engine.core.GuideBlock.Entry
 import io.github.konyaco.tukuai.engine.core.GuideBlock.Example
+import io.github.konyaco.tukuai.engine.core.GuideBlock.Fold
 import io.github.konyaco.tukuai.engine.core.GuideBlock.Point
 import io.github.konyaco.tukuai.engine.core.GuideBlock.Text
 import io.github.konyaco.tukuai.engine.core.GuideSection
@@ -43,6 +45,20 @@ object ScGuide {
     /** The fan that come from how a hand was won rather than its tiles. */
     val WAYS: List<ScFan> = listOf(ScFan.KONG_BLOOM, ScFan.KONG_DISCARD, ScFan.ROB_KONG, ScFan.LAST_TILE)
 
+    /** Every situational win type shown in the rule book, in display order. */
+    val ALL_WAYS: List<ScFan> = WAYS + listOf(ScFan.HEAVENLY, ScFan.EARTHLY)
+
+    private fun shapeNote(key: String): String = when (key) {
+        "plain" -> "$K.note.fan0"
+        "all_pungs" -> "$K.note.fan1"
+        "full_flush", "seven_pairs" -> "$K.note.fan2"
+        "dragon_seven_pairs" -> "$K.note.fan3"
+        else -> "$K.note.gen"
+    }
+
+    private fun wayNote(fan: ScFan): String =
+        if (fan == ScFan.HEAVENLY || fan == ScFan.EARTHLY) "$K.note.cap" else "$K.note.fan1"
+
     fun sections(rules: ScRules?): List<GuideSection> = listOfNotNull(
         rules?.let { GuideSection(GuideSection.TABLE, table(it)) },
         GuideSection("goal", texts("goal", 3)),
@@ -70,8 +86,36 @@ object ScGuide {
         ),
         GuideSection(
             "hands",
-            texts("hands", 1..1) + HANDS.map { Example("$K.hands.${it.key}", "$K.hands.${it.key}.text", it.groups) } +
-                WAYS.map { Point("$K.fan.${it.name.lowercase()}") } + Point("$K.fan.heavenly"),
+            listOf(
+                Text("$K.hands.1"),
+                Fold(
+                    id = "sc_shapes",
+                    title = "$K.hands.fold.shapes",
+                    args = listOf(HANDS.size),
+                    expandedByDefault = true,
+                    blocks = HANDS.map {
+                        Entry(
+                            name = "tukuai.mahjong.fan.${it.key}",
+                            text = "$K.hands.${it.key}.desc",
+                            note = shapeNote(it.key),
+                            groups = it.groups,
+                        )
+                    },
+                ),
+                Fold(
+                    id = "sc_ways",
+                    title = "$K.hands.fold.ways",
+                    args = listOf(ALL_WAYS.size),
+                    expandedByDefault = true,
+                    blocks = ALL_WAYS.map {
+                        Entry(
+                            name = "tukuai.mahjong.fan.${it.name.lowercase()}",
+                            text = "$K.fan.${it.name.lowercase()}.desc",
+                            note = wayNote(it),
+                        )
+                    },
+                ),
+            ),
         ),
         GuideSection("points", texts("points", 1..1) + points("points", 2..5)),
         GuideSection("end", texts("end", 1..1) + points("end", 2..3) + Text("$K.end.4")),

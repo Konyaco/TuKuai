@@ -44,6 +44,8 @@ class RulesScreen(
     private var activeTabBounds: IntArray? = null
     private var draggingPageBar = false
     private var draggingListBar = false
+    /** Tracks whether each collapsible fold ("<game>:<id>") is currently expanded. */
+    private val foldStates = HashMap<String, Boolean>()
 
     init {
         openGame(game)
@@ -59,6 +61,24 @@ class RulesScreen(
         scroll = 0
         listScroll = ((section * ROW - (listBottom() - top) / 2) / ROW * ROW).coerceAtLeast(0)
         if (minecraft != null) rebuildWidgets()
+    }
+
+    /** Expands or collapses a specific fold on the current game; useful in screenshot tests too. */
+    fun setFoldOpen(foldId: String, open: Boolean) {
+        foldStates["$game:$foldId"] = open
+        if (minecraft != null) layOut()
+    }
+
+    private fun isFoldOpen(fold: GuideBlock.Fold): Boolean =
+        foldStates.getOrDefault("$game:${fold.id}", fold.expandedByDefault)
+
+    private fun currentFolds(): List<GuideBlock.Fold> =
+        sections.getOrNull(section)?.blocks?.filterIsInstance<GuideBlock.Fold>().orEmpty()
+
+    private fun expandAllFolds(open: Boolean) {
+        for (fold in currentFolds()) foldStates["$game:${fold.id}"] = open
+        ClientTables.playClick()
+        layOut()
     }
 
     private fun table(): ClientTable? = tablePos?.let { ClientTables[it] }
@@ -197,7 +217,7 @@ class RulesScreen(
                 scrollListToMouse(my)
                 return true
             }
-            // Inline Prev / Next section links in the page header.
+            // Inline Prev / Next section links and Expand/Collapse-all link in the page header.
             if (my >= top + 2 && my <= top + 18) {
                 val right = pageRight() - 6
                 val nextW = font.width("›") + 8
@@ -209,6 +229,34 @@ class RulesScreen(
                 if (section > 0 && mx >= right - nextW - 4 - prevW && mx <= right - nextW - 4) {
                     jumpSection(section - 1)
                     return true
+                }
+                val folds = currentFolds()
+                if (folds.isNotEmpty()) {
+                    val anyClosed = folds.any { !isFoldOpen(it) }
+                    val label = Component.translatable(if (anyClosed) "tukuai.guide.expand_all" else "tukuai.guide.collapse_all")
+                    val toggleRight = right - nextW - 4 - prevW - 8
+                    val toggleLeft = toggleRight - font.width(label) - 6
+                    if (mx >= toggleLeft && mx <= toggleRight) {
+                        expandAllFolds(anyClosed)
+                        return true
+                    }
+                }
+            }
+            // Clickable pieces inside the page viewport (such as collapsible fold headers).
+            val pLeft = pageLeft()
+            val pTop = viewTop()
+            val pBottom = viewBottom()
+            if (mx >= pLeft && mx <= pLeft + textWidth() && my >= pTop && my < pBottom) {
+                var y = pTop - scroll
+                for (piece in page) {
+                    if (my >= y && my < y + piece.height) {
+                        piece.onClick?.let { click ->
+                            click()
+                            return true
+                        }
+                        break
+                    }
+                    y += piece.height
                 }
             }
             val i = sectionAt(mx, my)
@@ -284,7 +332,11 @@ class RulesScreen(
     // ---- The page ------------------------------------------------------------------------------
 
     /** One laid-out piece of the page: so many pixels tall, drawn with its top-left at (x, y). */
-    private class Piece(val height: Int, val draw: (GuiGraphicsExtractor, Int, Int) -> Unit)
+    private class Piece(
+        val height: Int,
+        val onClick: (() -> Unit)? = null,
+        val draw: (GuiGraphicsExtractor, Int, Int, Boolean) -> Unit,
+    )
 
     private fun layOut() {
         val s = sections.getOrNull(section)
@@ -303,7 +355,7 @@ class RulesScreen(
             } else {
                 null
             }
-            for (block in s.blocks) pieces += piece(block, w, scale, beside)
+            for (block in s.blocks) addBlock(pieces, block, w, scale, beside, indent = 0)
             if (s.id == GuideSection.TABLE) table()?.let { t -> pieces += timer(t, w) }
         }
         page = pieces
@@ -322,24 +374,124 @@ class RulesScreen(
         return bullet(text, w)
     }
 
-    private fun piece(block: GuideBlock, w: Int, scale: Float, beside: Int?): Piece = when (block) {
-        is GuideBlock.Text -> paragraph(translate(block.key, block.args), w, 0, 6)
-        is GuideBlock.Point -> bullet(translate(block.key, block.args), w)
-        is GuideBlock.Example -> if (beside != null && block.name != null) exampleBeside(block, w, scale, beside) else example(block, w, scale)
+    private fun addBlock(pieces: MutableList<Piece>, block: GuideBlock, w: Int, scale: Float, beside: Int?, indent: Int) {
+        when (block) {
+            is GuideBlock.Text -> pieces += paragraph(translate(block.key, block.args), w, indent, 6)
+            is GuideBlock.Point -> pieces += bullet(translate(block.key, block.args), w, indent)
+            is GuideBlock.Example -> pieces += if (beside != null && block.name != null) exampleBeside(block, w, scale, beside) else example(block, w, scale)
+            is GuideBlock.Entry -> pieces += entryPiece(block, w, indent)
+            is GuideBlock.Fold -> {
+                val open = isFoldOpen(block)
+                pieces += foldHeader(block, w, open)
+                if (open) {
+                    block.blocks.forEachIndexed { i, child ->
+                        addBlock(pieces, child, w, scale, beside, indent = 10)
+                    }
+                    pieces += Piece(4) { _, _, _, _ -> }
+                }
+            }
+        }
+    }
+
+    private fun foldHeader(fold: GuideBlock.Fold, w: Int, open: Boolean): Piece {
+        val title = translate(fold.title, fold.args)
+        val hint = Component.translatable(if (open) "tukuai.guide.fold.collapse" else "tukuai.guide.fold.expand")
+        val hintW = font.width(hint)
+        val arrow = if (open) "▾" else "▸"
+        val key = "$game:${fold.id}"
+        return Piece(
+            height = 20,
+            onClick = {
+                foldStates[key] = !open
+                ClientTables.playClick()
+                layOut()
+            },
+        ) { g, x, y, hovered ->
+            val bh = 16
+            g.fill(x - 1, y - 1, x + w + 1, y + bh + 1, 0xAA000000.toInt())
+            val bg = when {
+                hovered -> 0xE6382E20.toInt()
+                open -> 0xD82A2218.toInt()
+                else -> 0xC8201A13.toInt()
+            }
+            g.fill(x, y, x + w, y + bh, bg)
+            g.fill(x, y, x + 2, y + bh, if (open || hovered) TableScreen.GOLD else 0xFF8C7238.toInt())
+            g.text(font, arrow, x + 6, y + 4, if (open || hovered) TableScreen.GOLD else 0xFFC9A44A.toInt(), false)
+            val titleMax = (w - 18 - hintW - 8).coerceAtLeast(30)
+            val fitted = font.plainSubstrByWidth(title.string, titleMax)
+            g.text(font, fitted, x + 16, y + 4, if (open) TableScreen.YELLOW else TableScreen.WHITE, false)
+            g.text(font, hint, x + w - hintW - 5, y + 4, if (hovered) TableScreen.GOLD else 0xFF8E8578.toInt(), false)
+        }
+    }
+
+    private fun entryPiece(entry: GuideBlock.Entry, w: Int, indent: Int): Piece {
+        val innerW = (w - indent).coerceAtLeast(40)
+        val head = Component.translatable(entry.name).withColor(YELLOW_RGB)
+        entry.note?.let { n ->
+            head.append(Component.literal("  · ").withColor(0x8C7D60))
+            head.append(Component.translatable(n).withColor(0xC9B482))
+        }
+        val headLines = font.split(head, innerW)
+        val descLines = font.split(Component.translatable(entry.text), innerW)
+        val hasTiles = entry.groups.isNotEmpty()
+        val exampleBlock = if (hasTiles) GuideBlock.Example(null, null, entry.groups) else null
+        val tileH = if (exampleBlock != null) {
+            val gaps = (entry.groups.size - 1) * 5
+            val count = entry.groups.sumOf { it.size }.coerceAtLeast(1)
+            val tileScale = minOf(0.62f, (innerW - gaps).toFloat() / count / CardArt.WIDTH)
+            MjArt.height(tileScale) + 4
+        } else {
+            0
+        }
+        val totalH = headLines.size * LINE + descLines.size * LINE + tileH + 7
+        return Piece(totalH) { g, x, y, _ ->
+            if (indent > 0) g.fill(x + 3, y, x + 4, y + totalH, 0x45C9A44A)
+            var cy = y + 1
+            drawLines(g, headLines, x + indent, cy)
+            cy += headLines.size * LINE
+            descLines.forEachIndexed { i, line ->
+                g.text(font, line, x + indent, cy + i * LINE, 0xFFE6E0D6.toInt(), false)
+            }
+            cy += descLines.size * LINE
+            if (exampleBlock != null) {
+                drawCompactTiles(g, entry.groups, x + indent, cy + 2, innerW)
+            }
+            g.fill(x + indent, y + totalH - 2, x + w - 2, y + totalH - 1, 0x1EFFFFFF)
+        }
+    }
+
+    private fun drawCompactTiles(g: GuiGraphicsExtractor, groups: List<List<Any>>, left: Int, top: Int, room: Int) {
+        val groupGap = 5
+        val gaps = (groups.size - 1) * groupGap
+        val count = groups.sumOf { it.size }.coerceAtLeast(1)
+        val tileScale = minOf(0.62f, (room - gaps).toFloat() / count / CardArt.WIDTH)
+        val tileW = MjArt.width(tileScale)
+        var x = left
+        groups.forEachIndexed { i, group ->
+            if (i > 0) x += groupGap
+            for (tile in group) {
+                MjArt.draw(g, tile as Tile, x, top, tileScale)
+                x += tileW
+            }
+        }
     }
 
     private fun translate(key: String, args: List<Int>): Component = Component.translatable(key, *args.toTypedArray())
 
     private fun paragraph(text: Component, w: Int, indent: Int, gap: Int): Piece {
         val lines = font.split(text, w - indent)
-        return Piece(lines.size * LINE + gap) { g, x, y -> drawLines(g, lines, x + indent, y) }
+        return Piece(lines.size * LINE + gap) { g, x, y, _ ->
+            if (indent > 0) g.fill(x + 3, y, x + 4, y + lines.size * LINE + gap, 0x45C9A44A)
+            drawLines(g, lines, x + indent, y)
+        }
     }
 
-    private fun bullet(text: Component, w: Int): Piece {
-        val lines = font.split(text, w - BULLET_INDENT)
-        return Piece(lines.size * LINE + 4) { g, x, y ->
-            g.text(font, "•", x + 2, y, TableScreen.GRAY, false)
-            drawLines(g, lines, x + BULLET_INDENT, y)
+    private fun bullet(text: Component, w: Int, indent: Int = 0): Piece {
+        val lines = font.split(text, w - indent - BULLET_INDENT)
+        return Piece(lines.size * LINE + 4) { g, x, y, _ ->
+            if (indent > 0) g.fill(x + 3, y, x + 4, y + lines.size * LINE + 4, 0x45C9A44A)
+            g.text(font, "•", x + indent + 2, y, TableScreen.GRAY, false)
+            drawLines(g, lines, x + indent + BULLET_INDENT, y)
         }
     }
 
@@ -360,7 +512,7 @@ class RulesScreen(
         val lines = font.split(caption(block), w - column)
         val cardHeight = (CardArt.HEIGHT * scale).toInt()
         val textHeight = lines.size * LINE
-        return Piece(maxOf(cardHeight, textHeight) + 8) { g, x, y ->
+        return Piece(maxOf(cardHeight, textHeight) + 8) { g, x, y, _ ->
             drawCards(g, block, x + 4, y, column - 4, scale)
             drawLines(g, lines, x + column, y + ((cardHeight - textHeight) / 2).coerceAtLeast(0))
         }
@@ -370,7 +522,7 @@ class RulesScreen(
         val lines = if (block.name == null && block.text == null) emptyList() else font.split(caption(block), w)
         val cardHeight = (CardArt.HEIGHT * scale).toInt()
         val textHeight = lines.size * LINE + if (lines.isEmpty()) 0 else 3
-        return Piece(textHeight + cardHeight + 10) { g, x, y ->
+        return Piece(textHeight + cardHeight + 10) { g, x, y, _ ->
             drawLines(g, lines, x, y)
             drawCards(g, block, x + 4, y + textHeight, w - 4, scale)
         }
@@ -469,14 +621,27 @@ class RulesScreen(
             val prevHover = hasPrev && mouseX in (hr - nextW - 4 - prevW)..(hr - nextW - 4) && mouseY in (top + 2)..(top + 18)
             g.text(font, "›", hr - nextW + 4, top + 6, if (nextHover) TableScreen.GOLD else if (hasNext) TableScreen.WHITE else 0xFF555555.toInt(), false)
             g.text(font, "‹", hr - nextW - 4 - prevW + 4, top + 6, if (prevHover) TableScreen.GOLD else if (hasPrev) TableScreen.WHITE else 0xFF555555.toInt(), false)
+            val folds = currentFolds()
+            if (folds.isNotEmpty()) {
+                val anyClosed = folds.any { !isFoldOpen(it) }
+                val label = Component.translatable(if (anyClosed) "tukuai.guide.expand_all" else "tukuai.guide.collapse_all")
+                val toggleRight = hr - nextW - 4 - prevW - 8
+                val toggleLeft = toggleRight - font.width(label) - 6
+                val toggleHover = mouseX in toggleLeft..toggleRight && mouseY in (top + 2)..(top + 18)
+                g.text(font, label, toggleLeft + 3, top + 6, if (toggleHover) TableScreen.GOLD else 0xFFD4BE88.toInt(), false)
+            }
             g.fill(left, top + 17, right - 6, top + 18, 0x38C9A44A)
         }
         val top = viewTop()
         val bottom = viewBottom()
+        val w = textWidth()
         g.enableScissor(left - 6, top, right, bottom)
         var y = top - scroll
         for (piece in page) {
-            if (y + piece.height > top && y < bottom) piece.draw(g, left, y)
+            if (y + piece.height > top && y < bottom) {
+                val hovered = mouseX >= left && mouseX <= left + w && mouseY >= maxOf(top, y) && mouseY < minOf(bottom, y + piece.height)
+                piece.draw(g, left, y, hovered)
+            }
             y += piece.height
         }
         g.disableScissor()

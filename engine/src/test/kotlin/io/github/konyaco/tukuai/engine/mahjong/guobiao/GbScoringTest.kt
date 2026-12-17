@@ -183,6 +183,17 @@ class GbScoringTest {
             // The fan, or a bigger one that includes it, as four concealed pungs include all pungs.
             assertTrue(s != null && (hand.fan in s.fans || s.fans.any { hand.fan in it.excludes }), "${hand.fan} in $tiles: ${s?.fans}")
         }
+        val listed = GbGuide.sections(null).first { it.id == "list" }.blocks
+            .filterIsInstance<io.github.konyaco.tukuai.engine.core.GuideBlock.Fold>()
+            .flatMap { it.blocks }
+            .filterIsInstance<io.github.konyaco.tukuai.engine.core.GuideBlock.Entry>()
+            .map { it.name }
+        assertEquals(GbFan.entries.map { it.key }.toSet(), listed.toSet())
+        for ((fan, groups) in GbGuide.LIST_EXAMPLES) {
+            val tiles = groups.flatten()
+            val s = GbScoring.score(GbWin(tiles, emptyList(), tiles.last(), false, 1, 0))
+            assertTrue(s != null && (fan in s.fans || s.fans.any { fan in it.excludes }), "$fan in $tiles: ${s?.fans}")
+        }
     }
 
     @Test

@@ -131,6 +131,25 @@ class RcScoringTest {
             val s = RcScoring.score(RcWin(tiles, emptyList(), tiles.last(), false, 1, 0))
             assertTrue(s != null && hand.yaku in s.yaku.map { it.first }, "${hand.yaku} in $tiles: ${s?.yaku}")
         }
+        val listed = RcGuide.LIST_TIERS.flatMap { it.second }
+        assertEquals(RcYaku.entries.filter { it != RcYaku.NAGASHI_MANGAN }.toSet(), listed.toSet())
+        for ((yaku, groups) in RcGuide.LIST_EXAMPLES) {
+            val tiles = groups.flatten()
+            val s = RcScoring.score(RcWin(tiles, emptyList(), tiles.last(), tsumo = false, seatWind = 1, roundWind = 0))
+            val names = s?.yaku?.map { it.first }.orEmpty()
+            // Some hands like TOITOI also score SUUANKOU if completely concealed; verify with one open meld when needed.
+            val ok = yaku in names || (yaku.open > 0 && groups.size >= 4 && run {
+                val first = groups.first()
+                val meld = if (first.size == 3 && first.distinct().size == 1) {
+                    Meld(MeldKind.PUNG, first.first(), 1)
+                } else {
+                    null
+                }
+                meld != null && RcScoring.score(RcWin(groups.drop(1).flatten(), listOf(meld), tiles.last(), false, 1, 0))
+                    ?.yaku?.any { it.first == yaku } == true
+            })
+            assertTrue(ok, "$yaku in $tiles: $names")
+        }
     }
 
     @Test

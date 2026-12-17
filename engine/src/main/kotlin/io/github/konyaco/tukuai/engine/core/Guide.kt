@@ -33,4 +33,27 @@ sealed interface GuideBlock {
         val groups: List<List<Any>>,
         val follows: Boolean? = null,
     ) : GuideBlock
+
+    /**
+     * One glossary entry: a highlighted [name], a plain-language [text] explanation, an optional
+     * short [note] tag (such as a fan count or closed-hand requirement), and optional example
+     * [groups] of cards or tiles.
+     */
+    data class Entry(
+        val name: String,
+        val text: String,
+        val note: String? = null,
+        val groups: List<List<Any>> = emptyList(),
+    ) : GuideBlock
+
+    /**
+     * A collapsible group of blocks with a clickable header, keeping long hand lists scannable.
+     */
+    data class Fold(
+        val id: String,
+        val title: String,
+        val args: List<Int> = emptyList(),
+        val blocks: List<GuideBlock>,
+        val expandedByDefault: Boolean = false,
+    ) : GuideBlock
 }

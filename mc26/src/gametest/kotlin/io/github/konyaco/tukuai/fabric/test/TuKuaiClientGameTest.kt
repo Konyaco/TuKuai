@@ -846,6 +846,11 @@ class TuKuaiClientGameTest : FabricClientGameTest {
             context.runOnClient<RuntimeException> { (it.screen as RulesScreen).showSection(section) }
             context.waitTicks(5)
             shot(context, "rules-guobiao-$section")
+            if (section == "list") {
+                context.runOnClient<RuntimeException> { (it.screen as RulesScreen).setFoldOpen("gb_88", false) }
+                context.waitTicks(3)
+                shot(context, "rules-guobiao-list-collapsed")
+            }
             context.input.pressKey(GLFW.GLFW_KEY_ESCAPE)
             context.waitFor({ it.screen is TableScreen }, 20)
         }
@@ -984,6 +989,15 @@ class TuKuaiClientGameTest : FabricClientGameTest {
             context.runOnClient<RuntimeException> { (it.screen as RulesScreen).showSection(section) }
             context.waitTicks(5)
             shot(context, "rules-riichi-$section")
+            if (section == "list") {
+                context.runOnClient<RuntimeException> {
+                    val rules = it.screen as RulesScreen
+                    rules.setFoldOpen("rc_1", false)
+                    rules.setFoldOpen("rc_yakuman", true)
+                }
+                context.waitTicks(3)
+                shot(context, "rules-riichi-list-yakuman")
+            }
             context.input.pressKey(GLFW.GLFW_KEY_ESCAPE)
             context.waitFor({ it.screen is TableScreen }, 20)
         }

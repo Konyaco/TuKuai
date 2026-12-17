@@ -60,6 +60,8 @@ class GuideTest {
         is GuideBlock.Text -> listOf(block.key to block.args.size)
         is GuideBlock.Point -> listOf(block.key to block.args.size)
         is GuideBlock.Example -> listOfNotNull(block.name, block.text).map { it to 0 }
+        is GuideBlock.Entry -> listOfNotNull(block.name, block.note, block.text).map { it to 0 }
+        is GuideBlock.Fold -> listOf(block.title to block.args.size) + block.blocks.flatMap(::keys)
     }
 
     @Test
