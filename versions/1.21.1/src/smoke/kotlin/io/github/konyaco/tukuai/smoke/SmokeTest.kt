@@ -25,14 +25,12 @@ import java.util.function.Supplier
 import kotlin.system.exitProcess
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
-import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.commands.arguments.EntityAnchorArgument
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.Registries
-import net.minecraft.network.chat.contents.TranslatableContents
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.MinecraftServer
 import net.minecraft.world.Difficulty
@@ -118,10 +116,8 @@ object SmokeTest {
         // The list of games drops down over the lobby's buttons; 1.21.1 draws in order, so this checks it ends up on top.
         onClient {
             val screen = mc.screen as TableScreen
-            val game = screen.children().filterIsInstance<Button>().first { b ->
-                (b.message.siblings.firstOrNull()?.contents as? TranslatableContents)?.key == "tukuai.table.game"
-            }
-            screen.mouseClicked(game.x + 10.0, game.y + 10.0, 0)
+            val (gx, gy) = screen.selectorCenter("game") ?: error("No lobby slot 'game'")
+            screen.mouseClicked(gx.toDouble(), gy.toDouble(), 0)
         }
         ticks(5)
         shot("2-screen-lobby-games")
@@ -132,7 +128,7 @@ object SmokeTest {
         onClient { mc.setScreen(TableScreen(table)) }
         ticks(10)
 
-        for (game in listOf("doudizhu", "uno", "tutu", "bluff", "paodekuai", "guandan", "mahjong", "guobiao", "riichi", "cave")) play(table, game)
+        for (game in listOf("doudizhu", "uno", "tutu", "bluff", "paodekuai", "guandan", "mahjong", "guobiao", "riichi", "cave", "holdem")) play(table, game)
 
         // The hotbar shows the items in their woods and colours.
         onClient { mc.setScreen(null) }
