@@ -741,6 +741,80 @@ def farmer_icon():
     return icon
 
 
+def pixel_icon(rows, palette):
+    icon = Image.new("RGBA", (16, 16), CLEAR)
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch in palette:
+                put(icon, x, y, palette[ch])
+    return icon
+
+
+def view_table_icon():
+    """Top-down green felt card table with oak rim, a red card back and a white face card (2D table view)."""
+    rows = [
+        "................",
+        ".oooooooooooooo.",
+        ".oWWWWWWWWWWWWo.",
+        ".oWggggggggggWo.",
+        ".oWgGGGGGGGGgWo.",
+        ".oWgGRRRGGGGgWo.",
+        ".oWgGRYRGGGGgWo.",
+        ".oWgGRRRpppGgWo.",
+        ".oWgGRRRpKpGgWo.",
+        ".oWgGGGGpppGgWo.",
+        ".oWgGGGGpppGgWo.",
+        ".oWggggggggggWo.",
+        ".oWWWWWWWWWWWWo.",
+        ".oooooooooooooo.",
+        "................",
+        "................",
+    ]
+    return pixel_icon(rows, {
+        "o": (38, 26, 16, 255),
+        "W": (176, 132, 82, 255),
+        "g": (52, 108, 52, 255),
+        "G": (68, 136, 66, 255),
+        "R": (196, 46, 44, 255),
+        "Y": (244, 206, 68, 255),
+        "p": (248, 246, 238, 255),
+        "K": (42, 42, 48, 255),
+    })
+
+
+def view_world_icon():
+    """Minecraft-style open eye with emerald-jade iris (3D immersive world view)."""
+    rows = [
+        "................",
+        "................",
+        ".....oooooo.....",
+        "...ooWWWWWWoo...",
+        "..oWWwteetwWWo..",
+        ".oWWwtEEEEtwWWo.",
+        "oWWwtEehPEetwWWo",
+        "oWWwtEpPPPEtwWWo",
+        "oWWwtEpPPPEtwWWo",
+        "oWWwtEeppEetwWWo",
+        ".oWWwtEEEEtwWWo.",
+        "..oWWwteetwWWo..",
+        "...ooWWWWWWoo...",
+        ".....oooooo.....",
+        "................",
+        "................",
+    ]
+    return pixel_icon(rows, {
+        "o": (26, 22, 18, 255),
+        "W": (246, 244, 236, 255),
+        "w": (208, 204, 194, 255),
+        "t": (32, 124, 92, 255),
+        "e": (46, 168, 122, 255),
+        "E": (82, 214, 152, 255),
+        "p": (24, 48, 42, 255),
+        "P": (16, 22, 20, 255),
+        "h": (255, 255, 255, 255),
+    })
+
+
 # ---- Mahjong tiles -----------------------------------------------------------------------------
 
 IVORY = (244, 239, 224, 255)
@@ -1510,6 +1584,8 @@ def atlas():
     icon_y = 5 * CARD_H
     sheet.paste(landlord_icon(), (0, icon_y))
     sheet.paste(farmer_icon(), (16, icon_y))
+    sheet.paste(view_table_icon(), (32, icon_y))
+    sheet.paste(view_world_icon(), (48, icon_y))
     for i, card in enumerate(uno_cards()):
         sheet.paste(card, ((i % COLS) * CARD_W, (UNO_ROW + i // COLS) * CARD_H))
     # The other face styles, each in the same order as the classic faces.

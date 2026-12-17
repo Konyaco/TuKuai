@@ -164,33 +164,47 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
 
     // ---- The top right corner ------------------------------------------------------------------
 
+    private fun hasCornerAction(t: ClientTable?): Boolean {
+        if (t == null || popup == Popup.END) return false
+        val s = t.snapshot
+        return s.paused || (s.status == TableStatus.PLAYING && s.you != null && !inLobby(t)) || (s.status == TableStatus.FINISHED && !inLobby(t))
+    }
+
+    private fun cornerActionButton(text: Component, onPress: () -> Unit): Button {
+        val w = maxOf(64, font.width(text) + 12)
+        return button(text, width - 4 - w, 26, w) { onPress() }
+    }
+
     private fun initCorner(t: ClientTable?) {
         val help = Component.literal("?")
-        button(if (ClientConfig.guideSeen) help else help.withColor(YELLOW and 0xFFFFFF), width - CORNER, 4, 20) { openRules() }
+        button(if (ClientConfig.guideSeen) help else help.withColor(YELLOW and 0xFFFFFF), width - 68, 4, 20) { openRules() }
             .setTooltip(Tooltip.create(Component.translatable("tukuai.guide.open")))
-        button(Component.translatable(if (ClientConfig.immersive) "tukuai.table.mode.immersive" else "tukuai.table.mode.full"), width - 74, 4, 70) {
+        val modeLabel = Component.translatable(if (ClientConfig.immersive) "tukuai.table.mode.immersive" else "tukuai.table.mode.full")
+        val modeTip = Component.empty().append(modeLabel.copy().withColor(GOLD and 0xFFFFFF))
+            .append("\n").append(Component.translatable("tukuai.table.mode.tip"))
+        button(Component.empty(), width - 46, 4, 20) {
             ClientConfig.immersive = !ClientConfig.immersive
             ClientConfig.save()
             rebuildWidgets()
-        }.setTooltip(Tooltip.create(Component.translatable("tukuai.table.mode.tip")))
-        button(Component.literal("☰"), width - CORNER, 26, 20) {
+        }.setTooltip(Tooltip.create(modeTip))
+        button(Component.literal("☰"), width - 24, 4, 20) {
             openPopup(if (popup == Popup.MENU) null else Popup.MENU)
         }.setTooltip(Tooltip.create(Component.translatable("tukuai.table.menu")))
         if (t == null || popup == Popup.END) return
         val s = t.snapshot
         if (s.paused && s.you == null) {
             // Everyone in the game left: a watcher may sit down to play on or end it.
-            button(Component.translatable("tukuai.table.take_seat"), width - 74, 26, 70) { send(TableOp.SIT, -1) }
+            cornerActionButton(Component.translatable("tukuai.table.take_seat")) { send(TableOp.SIT, -1) }
                 .setTooltip(Tooltip.create(Component.translatable("tukuai.table.take_seat.tip")))
         } else if (s.paused) {
-            button(Component.translatable("tukuai.table.sit_back"), width - 74, 26, 70) { send(TableOp.SIT, s.you ?: 0) }
+            cornerActionButton(Component.translatable("tukuai.table.sit_back")) { send(TableOp.SIT, s.you ?: 0) }
         } else if (s.status == TableStatus.PLAYING && s.you != null && !inLobby(t)) {
             val auto = s.seats.getOrNull(s.you)?.auto == true
-            button(Component.translatable(if (auto) "tukuai.table.auto.off" else "tukuai.table.auto.on"), width - 74, 26, 70) {
+            cornerActionButton(Component.translatable(if (auto) "tukuai.table.auto.off" else "tukuai.table.auto.on")) {
                 send(TableOp.AUTO, if (auto) 0 else 1)
             }
         } else if (s.status == TableStatus.FINISHED && !inLobby(t)) {
-            button(Component.translatable("tukuai.table.lobby"), width - 74, 26, 70) { openLobby() }
+            cornerActionButton(Component.translatable("tukuai.table.lobby")) { openLobby() }
         }
     }
 
@@ -814,7 +828,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
     // The menu: under its button in the top right corner.
     private fun menuRight() = width - 4
     private fun menuLeft() = menuRight() - MENU_WIDTH
-    private val menuTop = 48
+    private val menuTop get() = if (hasCornerAction(table)) 48 else 26
     private fun backX(i: Int) = menuLeft() + 8 + i * 22
     private val backY get() = menuTop + 18
     private fun faceX(i: Int) = menuLeft() + 8 + i * 30
@@ -1023,6 +1037,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         // Under an open list the buttons do not light up, and the list is drawn over them.
         val overChoice = t != null && choice != null && choiceBox(choice!!, t).first.let { (x, y, w, h) -> inBox(mouseX, mouseY, x, y, w, h) }
         super.extractRenderState(g, if (overChoice) -1 else mouseX, if (overChoice) -1 else mouseY, partialTick)
+        CardArt.drawViewIcon(g, ClientConfig.immersive, width - 44, 6)
         if (t != null && choice != null) renderChoice(g, t, mouseX, mouseY)
     }
 
@@ -1241,7 +1256,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         private val HARM_NAMES = listOf("off", "light", "lethal")
 
         /** Left edge of the top-right buttons. */
-        private const val CORNER = 98
+        private const val CORNER = 72
 
         private const val MENU_WIDTH = 104
         private const val FACE_SCALE = 0.75f

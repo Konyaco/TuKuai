@@ -186,4 +186,9 @@ object CardArt {
     fun drawHat(g: GuiGraphicsExtractor, landlord: Boolean, x: Int, y: Int) {
         g.blitTexture(ATLAS, x, y, if (landlord) 0f else 16f, ICON_Y.toFloat(), ICON_SIZE, ICON_SIZE, ICON_SIZE, ICON_SIZE, TEXTURE_WIDTH, TEXTURE_HEIGHT)
     }
+
+    /** The view-mode icon: an open eye for immersive 3D world view, or a top-down card table for 2D view. */
+    fun drawViewIcon(g: GuiGraphicsExtractor, immersive: Boolean, x: Int, y: Int) {
+        g.blitTexture(ATLAS, x, y, if (immersive) 48f else 32f, ICON_Y.toFloat(), ICON_SIZE, ICON_SIZE, ICON_SIZE, ICON_SIZE, TEXTURE_WIDTH, TEXTURE_HEIGHT)
+    }
 }
