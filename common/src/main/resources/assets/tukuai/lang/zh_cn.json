@@ -171,6 +171,7 @@
   "tukuai.replay.tip.forward": "下一步（→）",
   "tukuai.replay.tip.last": "跳到终局（End）",
   "tukuai.replay.tip.speed": "切换播放倍速（S）",
+  "tukuai.table.auto.banner": "正在托管出牌 — 点击右上角「取消托管」即可接管",
   "tukuai.command.stats.none": "%s 暂无对局记录。",
   "tukuai.command.stats.header": "%s 的战绩：",
   "tukuai.command.stats.line": " %s：%s 局，胜 %s 局（%s%%），积分 %s",

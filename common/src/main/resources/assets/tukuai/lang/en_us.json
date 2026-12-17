@@ -171,6 +171,7 @@
   "tukuai.replay.tip.forward": "Next move (→)",
   "tukuai.replay.tip.last": "Jump to end (End)",
   "tukuai.replay.tip.speed": "Change playback speed (S)",
+  "tukuai.table.auto.banner": "Auto play is on — click Stop auto to take over",
   "tukuai.command.stats.none": "%s has not played at a card table yet.",
   "tukuai.command.stats.header": "%s's record:",
   "tukuai.command.stats.line": " %s: %s games, %s won (%s%%), %s points",

@@ -171,6 +171,7 @@
   "tukuai.replay.tip.forward": "다음 수 (→)",
   "tukuai.replay.tip.last": "끝으로 (End)",
   "tukuai.replay.tip.speed": "재생 속도 변경 (S)",
+  "tukuai.table.auto.banner": "자동 진행 중 — 오른쪽 위 「자동 해제」로 직접 플레이하세요",
   "tukuai.command.stats.none": "%s 님은 아직 카드 테이블에서 게임을 하지 않았습니다.",
   "tukuai.command.stats.header": "%s 님의 전적:",
   "tukuai.command.stats.line": " %s: %s판, %s승 (%s%%), 점수 %s",

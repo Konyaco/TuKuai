@@ -18,8 +18,10 @@ import io.github.konyaco.tukuai.table.TableSnapshot
 import io.github.konyaco.tukuai.table.TableStatus
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.Tooltip
+import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
+import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.item.DyeColor
 
 /**
@@ -78,6 +80,9 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
 
     /** Set while the left button sweeps over the player's cards on the table in the immersive view. */
     private var sweeping = false
+
+    /** Last urgent countdown second (1..5) ticked for this turn, to avoid double ticks. */
+    private var lastUrgentSecond = -1
 
     override fun send(op: TableOp, a: Int, b: Int, text: String, data: ByteArray) {
         Services.client.sendToServer(TableActionPayload(pos, op, a, b, text, data))
@@ -1080,6 +1085,7 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
             else -> {
                 panel?.render(g, t, mouseX, mouseY)
                 if (t.snapshot.paused) renderPaused(g, t)
+                else renderAutoBanner(g, t)
             }
         }
         if (t != null) {
@@ -1248,7 +1254,38 @@ class TableScreen(val pos: BlockPos) : CompatScreen(Component.translatable("tuku
         val player = mc.player
         val level = mc.level
         val broken = level != null && level.isLoaded(pos) && level.getBlockState(pos).block !is CardTableBlock
-        if (player == null || broken || player.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos)) > 10.0 * 10.0) onClose()
+        if (player == null || broken || player.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos)) > 10.0 * 10.0) {
+            onClose()
+            return
+        }
+        val t = table ?: return
+        val s = t.snapshot
+        val me = s.you
+        val acting = !inLobby(t) && s.status == TableStatus.PLAYING && !s.paused && me != null &&
+            s.seats.getOrNull(me)?.auto != true && t.ui?.isActing(t, me) == true
+        val ticks = if (acting) t.timerTicks() else -1
+        val sec = if (ticks >= 0) (ticks + 19) / 20 else -1
+        if (sec in 1..5 && sec != lastUrgentSecond) {
+            lastUrgentSecond = sec
+            mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_HAT.value(), 1.2f + (5 - sec) * 0.1f, 0.35f))
+        } else if (sec !in 1..5) {
+            lastUrgentSecond = -1
+        }
+    }
+
+    /** Subtle pill above the hand while auto play is active so a player never forgets it is on. */
+    private fun renderAutoBanner(g: GuiGraphicsExtractor, t: ClientTable) {
+        val s = t.snapshot
+        val me = s.you ?: return
+        if (s.status != TableStatus.PLAYING || s.seats.getOrNull(me)?.auto != true) return
+        val text = Component.translatable("tukuai.table.auto.banner")
+        val w = font.width(text) + 14
+        val x = (width - w) / 2
+        val y = if (inWorld) height - 60 else height - 74
+        g.fill(x - 1, y - 1, x + w + 1, y + 13, 0xCC000000.toInt())
+        g.fill(x, y, x + w, y + 12, 0xD84C3812.toInt())
+        g.fill(x, y, x + w, y + 1, GOLD)
+        g.centeredText(font, text, width / 2, y + 2, YELLOW)
     }
 
     /** In the middle, over the game: it waits because its players all left, and what anyone may do about it. */

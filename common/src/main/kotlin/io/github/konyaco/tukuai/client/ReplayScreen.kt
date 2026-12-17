@@ -160,13 +160,13 @@ class ReplayScreen(
     // ---- Layout --------------------------------------------------------------------------------
 
     override fun init() {
-        button(CommonComponents.GUI_DONE, width - 54, 4, 50) { onClose() }
+        button(CommonComponents.GUI_DONE, width - 46, 4, 42) { onClose() }
         val t = table ?: return
         if (panel == null) panel = ui?.createPanel(this)
         val p = panel ?: return
         p.rebuild(t)
 
-        button(Component.translatable("tukuai.replay.seat", TableScreen.seatName(occupantOf(replay.players[seat]), seat)), width - 188, 4, 130) {
+        button(Component.translatable("tukuai.replay.seat", TableScreen.seatName(occupantOf(replay.players[seat]), seat)), width - 148, 4, 98) {
             setSeat(seat + 1)
         }.setTooltip(Tooltip.create(Component.translatable("tukuai.replay.tip.seat")))
 

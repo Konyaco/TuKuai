@@ -176,7 +176,8 @@ object GdUi : GameUi {
                 }
                 GdEventKind.OUT -> ClientTables.playAt(pos, SoundEvents.NOTE_BLOCK_BELL, 1f, 1.5f - event.other * 0.15f)
                 GdEventKind.TRIBUTE, GdEventKind.RETURN -> ClientTables.playAt(pos, SoundEvents.ITEM_PICKUP, 0.6f, 1f)
-                GdEventKind.PASS, GdEventKind.PARTNER_LEADS, GdEventKind.NO_TRIBUTE -> {}
+                GdEventKind.PASS -> ClientTables.playAt(pos, SoundEvents.BOOK_PAGE_TURN, 0.45f, 0.72f)
+                GdEventKind.PARTNER_LEADS, GdEventKind.NO_TRIBUTE -> {}
             }
         }
     }

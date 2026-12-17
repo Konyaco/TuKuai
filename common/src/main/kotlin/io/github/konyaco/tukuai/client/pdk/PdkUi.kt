@@ -110,10 +110,10 @@ object PdkUi : GameUi {
                     ClientTables.playAt(pos, SoundEvents.BOOK_PAGE_TURN, 1f, 1.1f + event.cards.size * 0.02f)
                 }
                 PdkEventKind.BOMB_WON -> ClientTables.playAt(pos, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.8f, 0.8f)
-                PdkEventKind.PASS -> {}
+                PdkEventKind.PASS -> ClientTables.playAt(pos, SoundEvents.BOOK_PAGE_TURN, 0.45f, 0.72f)
             }
         }
-        val counts = (previous?.view as? PdkView)?.handCounts ?: return
+        val counts = (previous.view as? PdkView)?.handCounts ?: return
         if (!view.finished && view.handCounts.indices.any { view.handCounts[it] == 1 && counts.getOrNull(it) != 1 }) {
             ClientTables.playAt(pos, SoundEvents.NOTE_BLOCK_BELL, 1f, 1.5f)
         }

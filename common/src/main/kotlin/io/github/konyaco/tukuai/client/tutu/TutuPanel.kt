@@ -528,7 +528,8 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
 
     private fun renderResult(g: GuiGraphicsExtractor, table: ClientTable, view: TutuView) {
         val settlement = view.settlement ?: return
-        val w = RESULT_WIDTH
+        val detail = Component.translatable(if (settlement.pileEmpty) "tukuai.tutu.result_pile" else "tukuai.tutu.result_detail")
+        val w = maxOf(RESULT_WIDTH, font.width(detail) + 16)
         val x = width / 2 - w / 2
         val top = resultTop()
         PanelText.resultBox(g, x, top, x + w, top + resultHeight(view))
@@ -539,8 +540,7 @@ class TutuPanel(private val screen: PanelHost) : GamePanel {
             else -> TableScreen.RED
         }
         g.centeredText(font, TutuUi.wonLine(table, settlement.winners), width / 2, top + 6, color)
-        val detail = if (settlement.pileEmpty) "tukuai.tutu.result_pile" else "tukuai.tutu.result_detail"
-        g.centeredText(font, Component.translatable(detail), width / 2, top + 18, TableScreen.GRAY)
+        g.centeredText(font, detail, width / 2, top + 18, TableScreen.GRAY)
         for (seat in 0 until view.players) {
             val y = top + 32 + seat * 11
             // Cards left sit right-aligned before the score column, and the name gives way to them.

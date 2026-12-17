@@ -171,6 +171,7 @@
   "tukuai.replay.tip.forward": "1手進める（→）",
   "tukuai.replay.tip.last": "最後へ（End）",
   "tukuai.replay.tip.speed": "再生速度を切り替え（S）",
+  "tukuai.table.auto.banner": "オート中 — 右上の「オート解除」で手動操作に戻せます",
   "tukuai.command.stats.none": "%s はまだカードテーブルで遊んでいません。",
   "tukuai.command.stats.header": "%s の戦績：",
   "tukuai.command.stats.line": " %s：%s 回、%s 勝（%s%%）、ポイント %s",

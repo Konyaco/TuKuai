@@ -91,7 +91,7 @@ class MatchGameTest : FabricClientGameTest {
             context.setScreen { TableScreen(table) }
             context.waitTicks(10)
             shot(context, "match-2-lobby")
-            click(context, "tukuai.table.leaderboard")
+            clickSlot(context, "leaderboard")
             context.waitTicks(5)
             shot(context, "match-3-leaderboard-empty")
             context.input.pressKey(GLFW.GLFW_KEY_ESCAPE)
@@ -172,7 +172,7 @@ class MatchGameTest : FabricClientGameTest {
             click(context, "tukuai.table.lobby")
             context.waitTicks(5)
             shot(context, "match-11-lobby-after")
-            click(context, "tukuai.table.leaderboard")
+            clickSlot(context, "leaderboard")
             context.waitTicks(5)
             shot(context, "match-12-leaderboard")
             context.setScreen { null }
@@ -246,6 +246,20 @@ class MatchGameTest : FabricClientGameTest {
         val panel = TableScreen::class.java.getDeclaredField("panel").apply { isAccessible = true }.get(screen)!!
         val picker = panel.javaClass.getDeclaredField("picker").apply { isAccessible = true }.get(panel)!!
         return (picker.javaClass.getMethod("getSelected").invoke(picker) as Collection<PlayingCard>).toSet()
+    }
+
+    /** Clicks the table screen's inline lobby slot [slotId], with the real mouse. */
+    private fun clickSlot(context: ClientGameTestContext, slotId: String) {
+        val (x, y) = context.computeOnClient<Pair<Double, Double>, RuntimeException> { mc ->
+            val screen = mc.screen as? TableScreen ?: error("No table screen to click slot $slotId on")
+            val (gx, gy) = screen.selectorCenter(slotId) ?: error("No slot $slotId on the table screen")
+            val scale = mc.window.screenWidth.toDouble() / mc.window.guiScaledWidth
+            gx * scale to gy * scale
+        }
+        context.input.setCursorPos(x, y)
+        context.waitTicks(2)
+        context.input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT)
+        context.waitTicks(2)
     }
 
     /** Clicks the table screen's button whose text is [key], with the real mouse. */

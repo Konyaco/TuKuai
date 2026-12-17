@@ -137,6 +137,8 @@ object DdzUi : GameUi {
                 DdzEventKind.BID, DdzEventKind.CALL, DdzEventKind.ROB, DdzEventKind.DOUBLE ->
                     ClientTables.playAt(pos, SoundEvents.NOTE_BLOCK_PLING, 0.6f, 1f + event.value * 0.15f)
                 DdzEventKind.LANDLORD -> ClientTables.playAt(pos, SoundEvents.NOTE_BLOCK_BELL, 0.8f, 1f)
+                DdzEventKind.PASS, DdzEventKind.NO_CALL, DdzEventKind.NO_ROB, DdzEventKind.NO_DOUBLE ->
+                    ClientTables.playAt(pos, SoundEvents.BOOK_PAGE_TURN, 0.45f, 0.72f)
                 else -> {}
             }
         }
